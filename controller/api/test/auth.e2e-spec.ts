@@ -8,7 +8,7 @@ import { AppModule } from './../src/app.module.js';
 import { AuthService } from './../src/auth/auth.service.js';
 import { SESSION_COOKIE_NAME, createSessionToken } from './../src/auth/session.js';
 import { BotsService } from './../src/bots/bots.service.js';
-import { WEB_DIST, configureStaticAssets } from './../src/static-assets.js';
+import { WEB_DIST, configureHttp } from './../src/http-setup.js';
 
 const sessionToken = createSessionToken();
 const webBuilt = existsSync(join(WEB_DIST, 'index.html'));
@@ -40,7 +40,7 @@ describe('Controller authentication (e2e)', () => {
       .useValue({ list: async () => [] })
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
-    configureStaticAssets(app);
+    configureHttp(app);
     await app.init();
   });
 
@@ -113,7 +113,7 @@ describe.runIf(webBuilt)('Controller dashboard hosting (e2e)', () => {
       .useValue({ list: async () => [] })
       .compile();
     app = moduleFixture.createNestApplication<NestExpressApplication>();
-    configureStaticAssets(app);
+    configureHttp(app);
     await app.init();
   });
 
@@ -132,5 +132,19 @@ describe.runIf(webBuilt)('Controller dashboard hosting (e2e)', () => {
   it('keeps API answers as JSON instead of the shell', async () => {
     const missing = await request(app.getHttpServer()).get('/api/unknown').expect(404);
     expect(missing.headers['content-type']).toMatch(/application\/json/);
+  });
+
+  it('does not answer dotfile paths with the dashboard shell', async () => {
+    for (const path of ['/.env', '/controller/api/.env', '/sampleBot/.env', '/.htpasswd']) {
+      const response = await request(app.getHttpServer()).get(path).expect(404);
+      expect(response.headers['content-type']).toMatch(/application\/json/);
+    }
+    await request(app.getHttpServer()).get('/bots/sampleBot/configuration').expect(200);
+  });
+
+  it('marks API answers as non-cacheable and hides the framework', async () => {
+    const response = await request(app.getHttpServer()).get('/api/health').expect(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['x-powered-by']).toBeUndefined();
   });
 });

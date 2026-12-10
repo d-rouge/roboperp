@@ -40,6 +40,12 @@ services:
       traefik.http.middlewares.controller-headers.headers.contentTypeNosniff: "true"
       traefik.http.middlewares.controller-headers.headers.frameDeny: "true"
       traefik.http.middlewares.controller-headers.headers.referrerPolicy: no-referrer
+      traefik.http.middlewares.controller-headers.headers.contentSecurityPolicy: >-
+        default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self';
+        img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';
+        connect-src 'self'; object-src 'none'
+      traefik.http.middlewares.controller-headers.headers.permissionsPolicy: >-
+        camera=(), geolocation=(), microphone=(), payment=(), usb=()
 
   bot:
     # The examples never contain the agent private key.
