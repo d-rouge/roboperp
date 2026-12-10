@@ -37,7 +37,10 @@ async function isHealthy(url) {
 async function main() {
   const { command, url, name, timeout } = parseArgs(process.argv.slice(2));
   const output = [];
-  const child = spawn(command, { shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  // `detached` makes the child a process-group leader so the whole shell tree
+  // can be terminated; otherwise a shell wrapper can outlive SIGTERM and keep
+  // the CI step alive.
+  const child = spawn(command, { shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const record = (chunk) => {
     output.push(chunk.toString());
     if (output.length > 200) output.shift();
@@ -67,7 +70,13 @@ async function main() {
   }
 
   stopping = true;
-  child.kill('SIGTERM');
+  if (child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, 'SIGTERM');
+    } catch {
+      child.kill('SIGTERM');
+    }
+  }
   await new Promise((resolve) => {
     if (exited) resolve();
     else child.once('exit', resolve);
@@ -80,6 +89,7 @@ async function main() {
     process.exit(1);
   }
   console.log(`[smoke:${name}] ${url} responded before the ${timeout}ms deadline`);
+  process.exit(0);
 }
 
 await main();
