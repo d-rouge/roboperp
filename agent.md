@@ -26,6 +26,7 @@
 ## Learnings
 
 - Funding is debited hourly: the venue reports the charges with their exchange timestamps (`fundingCharges`) and performance attributes each to that UTC day, never to the close day. Paper computes them from `fundingHistory`; exchange reads the real account ledger via `userFunding` (negative `delta.usdc` is a cost). Net P&L is price P&L minus funding. Funding on a still-open position is not settled until the close event.
+- Trade review depends on snapshots, not on the rolling candle cache: OPEN events store the last 15-minute and 5-minute candles that produced the signal, CLOSE events store the triggering candle, and `bot_events` keeps operational logs for 14 days. Keep these fields when changing the journal or the runner.
 - Paper fills must stay close to the real matching model: size-weighted across book levels inside the slippage band (partial fills on thin depth), gap-aware stop/target fills at the candle open, and funding on the notional at the settlement price. Keep these paths tested whenever the sizing or book contract changes.
 - The paper broker derives its position from the execution journal, so the service checks the simulated position before the OPEN event exists. `PaperVenue` keeps a pending entry for that window; keep that in mind when adding venues that do not expose the position immediately. Protected fills are evaluated against closed candles with a stop-first rule.
 

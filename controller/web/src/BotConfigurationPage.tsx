@@ -10,6 +10,7 @@ import { getBotConfiguration, type SettingId } from './settings-fields'
 import MarketPicker from './MarketPicker'
 import { getMarketAccount } from './market-account'
 import { getPerformance } from './performance'
+import TradeReview from './TradeReview'
 import { getAgentValidity } from './agent-validity'
 import { botConfigurationSubtitle, buildCapitalDetails, buildMarketDetails, currency } from './market-context'
 
@@ -443,6 +444,7 @@ function BotConfigurationPage() {
                   </p>
                 </section>
               ))}
+              <TradeReview botName={configuration.data.name} />
               <p className="settings-note">Changes to these settings take effect after the bot restarts.</p>
               <StrategyInitializationPanel configuration={configuration.data}
                 editing={editing !== null || parameterEditing !== null || choosingMarket || contextMutation.isPending} />

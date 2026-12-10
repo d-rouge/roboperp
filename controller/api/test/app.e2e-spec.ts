@@ -75,6 +75,20 @@ describe('AppController (e2e)', () => {
           name === 'sampleBot' ? {
             listed: true, name: 'botAgent', validUntil: '2026-10-01T12:00:00.000Z', asOf: '2026-09-29T09:00:00.000Z',
           } : null,
+        getTrades: async (name: string) => name === 'sampleBot' ? {
+          mode: 'paper',
+          trades: [{
+            tradeId: 'BTC:1:LONG', timestamp: 1_800_000_000_000, market: 'BTC', direction: 'LONG',
+            price: 100, quantity: 1, fee: 0.01, funding: 0.02, realizedPnl: 1.5, reason: 'TARGET',
+          }],
+        } : null,
+        getTrade: async (name: string, tradeId: string) => name === 'sampleBot' && tradeId === 'BTC:1:LONG' ? {
+          mode: 'paper', tradeId, events: [], logs: [],
+        } : null,
+        getLogs: async (name: string) => name === 'sampleBot' ? {
+          mode: 'paper',
+          logs: [{ timestamp: '2026-12-10T10:00:00.000Z', level: 'error', event: 'strategy_execution_error', payload: { message: 'boom' } }],
+        } : null,
         getPerformance: async (name: string, date: string) =>
           name === 'sampleBot' ? {
             date, mode: 'paper', openedTrades: 1, completedTrades: 2, wins: 1, losses: 1,
@@ -168,6 +182,35 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect({
         listed: true, name: 'botAgent', validUntil: '2026-10-01T12:00:00.000Z', asOf: '2026-09-29T09:00:00.000Z',
+      });
+  });
+
+  it('returns recent trades for review', () => {
+    return request(app.getHttpServer())
+      .get('/api/bots/sampleBot/trades?limit=5')
+      .expect(200)
+      .expect({
+        mode: 'paper',
+        trades: [{
+          tradeId: 'BTC:1:LONG', timestamp: 1_800_000_000_000, market: 'BTC', direction: 'LONG',
+          price: 100, quantity: 1, fee: 0.01, funding: 0.02, realizedPnl: 1.5, reason: 'TARGET',
+        }],
+      });
+  });
+
+  it('rejects an invalid trades limit and a missing trade', async () => {
+    await request(app.getHttpServer()).get('/api/bots/sampleBot/trades?limit=0').expect(400);
+    await request(app.getHttpServer()).get('/api/bots/sampleBot/trades/missing').expect(404);
+  });
+
+  it('returns a trade with its logs and the recent operational logs', async () => {
+    await request(app.getHttpServer()).get('/api/bots/sampleBot/trades/BTC:1:LONG')
+      .expect(200).expect({ mode: 'paper', tradeId: 'BTC:1:LONG', events: [], logs: [] });
+    await request(app.getHttpServer()).get('/api/bots/sampleBot/logs?limit=20')
+      .expect(200)
+      .expect({
+        mode: 'paper',
+        logs: [{ timestamp: '2026-12-10T10:00:00.000Z', level: 'error', event: 'strategy_execution_error', payload: { message: 'boom' } }],
       });
   });
 

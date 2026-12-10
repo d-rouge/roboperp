@@ -1,7 +1,8 @@
-import { Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, Optional, type OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { BotsService } from "../bots/bots.service.js";
 import { PaperTradingService } from "./paper-trading.service.js";
+import { BotLogService } from "../observability/bot-log.service.js";
 
 const STRATEGY_INTERVAL_MS = 5 * 60 * 1000;
 const CONTROL_POLL_INTERVAL_MS = 1000;
@@ -20,6 +21,7 @@ export class StrategyRunnerService implements OnModuleDestroy {
     private readonly bots: BotsService,
     private readonly trading: PaperTradingService,
     private readonly config: ConfigService,
+    @Optional() private readonly logs?: BotLogService,
   ) {}
 
   start(): void {
@@ -59,8 +61,10 @@ export class StrategyRunnerService implements OnModuleDestroy {
 
     if (started) {
       this.logger.log("Exchange strategy started");
+      await this.logs?.record("info", "strategy_started", { mode: this.config.get("EXECUTION_MODE") });
     } else if (stopped) {
       this.logger.log("New strategy evaluations paused");
+      await this.logs?.record("info", "strategy_stopped", {});
     }
 
     if (!shouldEvaluate && !shouldCheckPosition) return;
@@ -70,6 +74,14 @@ export class StrategyRunnerService implements OnModuleDestroy {
     }
 
     const result = await this.trading.step(shouldEvaluate, shouldEvaluate);
+    if (result.action !== "NONE") {
+      const executed = result.result?.executed === true ? result.result.event : null;
+      await this.logs?.record("info", "strategy_execution", {
+        action: result.action,
+        reason: executed ? undefined : result.reason,
+        tradeId: executed?.tradeId,
+      });
+    }
     this.logger.log(JSON.stringify({
       event: "strategy_execution",
       enabled,
@@ -80,6 +92,7 @@ export class StrategyRunnerService implements OnModuleDestroy {
 
   private logFailure(error: unknown): void {
     const failure = error instanceof Error ? error : new Error(String(error));
+    void this.logs?.record("error", "strategy_execution_error", { message: failure.message });
     this.logger.error(JSON.stringify({
       event: "strategy_execution_error",
       message: failure.message,

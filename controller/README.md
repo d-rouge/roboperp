@@ -39,6 +39,15 @@ are sent. In paper mode no key is required: fills are simulated from real
 market data and never reach an exchange, but Play is still required. Funding is
 accrued with the real hourly rate and fees use the account's taker rate.
 
+`GET /api/bots/:name/trades?limit=` lists recent closed trades, and
+`GET /api/bots/:name/trades/:tradeId` returns both events (with the signal
+candles, the exit candle, and the funding charges) plus the operational logs
+recorded around that trade. `GET /api/bots/:name/logs?limit=` exposes the recent
+`bot_events` history. All three read MongoDB directly, so they work while the
+bot is offline and respect the execution mode. The configuration page renders
+the last five trades under *Trade review*, expandable to the entry, exit,
+candles, funding, and logs.
+
 `GET /api/bots/:name/performance?date=YYYY-MM-DD` reads the execution journal
 directly, so it works while the bot is offline. It splits *price P&L* from
 *funding*: each hourly funding charge counts on the UTC day it was debited, not

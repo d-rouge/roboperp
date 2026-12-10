@@ -373,6 +373,20 @@ selects an implementation from `settings.execution.mode` (seeded from
 and exchange runs never mix PnL, limits, or performance. Events written before
 execution modes existed are treated as `exchange`.
 
+### Trade review
+
+Every OPEN event snapshots the candles that produced the signal (last 10
+15-minute and last 20 5-minute candles, including the signal candle) and every
+CLOSE event stores the candle in which the protection triggered plus the
+per-settlement funding charges. The journal is therefore self-contained even
+though `market_candles` is a rolling cache, not an archive.
+
+Operational events (`strategy_started`, `strategy_stopped`,
+`strategy_execution`, `strategy_execution_error`) are stored in `bot_events`
+with the bot, network, and execution mode; entries older than 14 days expire.
+`GET /logs?limit=` returns the recent history, so a failed or skipped trade can
+be reviewed next to its candles.
+
 Both modes start from Play: the strategy never opens a position on its own.
 Play requires the bot to be online and the strategy to be compatible; only
 exchange mode additionally requires a configured API agent. Fees come from the

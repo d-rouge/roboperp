@@ -246,3 +246,39 @@ test("a gap through the stop fills at the first available price", async () => {
   const expected = gapOpen * (1 - 2 / 10_000);
   assert.ok(Math.abs(Number(fills[0].px) - expected) < 1e-9);
 });
+
+test("snapshots the signal candles and the exit candle for review", async () => {
+  const journal = fakeJournal();
+  const market = fakeMarket();
+  const venue = new PaperVenue(config, journal, market, fakeInfo());
+  const service = new PaperExecutionService(
+    journal, new RiskService(config), config,
+    { entryBlockReason: async () => null }, venue, market,
+  );
+  const candle = (index, duration) => {
+    const openTime = now - (30 - index) * duration;
+    return {
+      openTime, closeTime: openTime + duration - 1,
+      open: 100, high: 101, low: 99, close: 100.5, volume: 1, trades: 1,
+    };
+  };
+  const trend = Array.from({ length: 15 }, (_, index) => candle(index, 900_000));
+  const entry = Array.from({ length: 25 }, (_, index) => candle(index, 300_000));
+  const opened = await service.open(signal(), quote(), Date.now(), { trend, signal: entry });
+  assert.equal(opened.executed, true);
+  assert.equal(opened.event.context.trendCandles.length, 10);
+  assert.equal(opened.event.context.entryCandles.length, 20);
+  assert.equal(opened.event.context.entryCandles.at(-1).closeTime, entry.at(-1).closeTime);
+
+  const position = (await service.replay()).position;
+  market.candles = [{
+    openTime: position.openedAt + 300_000,
+    closeTime: position.openedAt + 599_999,
+    open: 101, high: 102, low: position.stop - 1, close: position.stop - 0.5,
+    volume: 1, trades: 1,
+  }];
+  const closed = await service.close(quote());
+  assert.equal(closed.executed, true);
+  assert.equal(closed.event.exitCandle.openTime, position.openedAt + 300_000);
+  assert.equal(closed.event.exitCandle.low, position.stop - 1);
+});

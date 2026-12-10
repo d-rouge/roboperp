@@ -58,6 +58,57 @@ export class BotsRepository {
       .toArray();
   }
 
+  private modeFilter(mode: 'paper' | 'exchange') {
+    return mode === 'exchange'
+      ? { $or: [{ mode: 'exchange' }, { mode: { $exists: false } }] }
+      : { mode };
+  }
+
+  async recentTrades(
+    botName: string, network: 'mainnet' | 'testnet', mode: 'paper' | 'exchange', limit: number,
+  ) {
+    return this.database()
+      .collection('execution_events')
+      .find(
+        { botName, network, type: 'CLOSE', ...this.modeFilter(mode) },
+        { projection: {
+          _id: 0, tradeId: 1, type: 1, timestamp: 1, market: 1, direction: 1, price: 1,
+          quantity: 1, fee: 1, funding: 1, realizedPnl: 1, reason: 1,
+        } },
+      )
+      .sort({ timestamp: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
+  async tradeEvents(
+    botName: string, network: 'mainnet' | 'testnet', mode: 'paper' | 'exchange', tradeId: string,
+  ) {
+    return this.database()
+      .collection('execution_events')
+      .find(
+        { botName, network, tradeId, ...this.modeFilter(mode) },
+        { projection: { _id: 0 } },
+      )
+      .sort({ timestamp: 1 })
+      .toArray();
+  }
+
+  async botLogs(
+    botName: string, network: 'mainnet' | 'testnet', mode: 'paper' | 'exchange',
+    from: number, to: number, limit: number,
+  ) {
+    return this.database()
+      .collection('bot_events')
+      .find(
+        { botName, network, mode, timestamp: { $gte: new Date(from), $lte: new Date(to) } },
+        { projection: { _id: 0 } },
+      )
+      .sort({ timestamp: -1 })
+      .limit(limit)
+      .toArray();
+  }
+
   async hasOpenExecution(
     botName: string,
     network: 'mainnet' | 'testnet',

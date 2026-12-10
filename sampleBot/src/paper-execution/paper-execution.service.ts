@@ -1,8 +1,9 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JournalService } from "../journal/journal.service.js";
 import type { JournalEvent } from "../journal/journal.types.js";
-import type { MarketQuote } from "../market-data/market-data.types.js";
+import type { MarketCandle, MarketQuote } from "../market-data/market-data.types.js";
+import { CandleHistoryService } from "../market-data/candle-history.service.js";
 import { RiskService } from "../risk/risk.service.js";
 import type { EntryPlan, OpenPosition, PaperState } from "../risk/risk.types.js";
 import type { StrategySignal } from "../strategy/strategy.types.js";
@@ -29,6 +30,7 @@ export class PaperExecutionService {
     private readonly config: ConfigService,
     private readonly bots: BotsService,
     @Inject(EXECUTION_VENUE) private readonly exchange: ExecutionVenue,
+    @Optional() private readonly market?: CandleHistoryService,
   ) {}
 
   async readSimulationSnapshot() {
@@ -49,6 +51,7 @@ export class PaperExecutionService {
     signal: StrategySignal,
     quote: MarketQuote,
     now = Date.now(),
+    context?: { trend: MarketCandle[]; signal: MarketCandle[] },
   ): Promise<PaperResult> {
     return this.exclusive(async () => {
       this.validateQuote(quote, now);
@@ -145,7 +148,7 @@ export class PaperExecutionService {
             target: fill.price + (long ? distance : -distance)
               * this.config.getOrThrow<number>("TARGET_R_MULTIPLIER"),
           };
-          const openEvent = this.openEvent(signal, quote, plan, fill, position, state.balance);
+          const openEvent = this.openEvent(signal, quote, plan, fill, position, state.balance, context);
           await this.journal.append(openEvent);
           await this.journal.append(this.closeEvent(
             position, state.balance - fill.fee,
@@ -204,7 +207,7 @@ export class PaperExecutionService {
         exchangeClientOrderId: entryClientOrderId,
         protectiveClientOrderIds,
       };
-      const event = this.openEvent(signal, quote, plan, fill, position, state.balance);
+      const event = this.openEvent(signal, quote, plan, fill, position, state.balance, context);
       try {
         await this.journal.append(event);
       } catch (journalError) {
@@ -275,7 +278,7 @@ export class PaperExecutionService {
       const event = this.closeEvent(position, state.balance, {
         timestamp: closeTime,
         quantity, price: notional / quantity, fee, realizedPnl: gross, funding, fundingCharges,
-      }, quote, reason);
+      }, quote, reason, await this.exitCandleAt(closeTime));
       await this.journal.append(event);
       return { executed: true, event };
     });
@@ -365,6 +368,17 @@ export class PaperExecutionService {
       && Math.abs(left - right) < 1e-6;
   }
 
+  private async exitCandleAt(timestamp: number): Promise<MarketCandle | null> {
+    if (!this.market) return null;
+    try {
+      const candles = await this.market.getClosedCandles("5m", 3, timestamp + 300_000);
+      return candles.find((candle) => candle.openTime <= timestamp && timestamp <= candle.closeTime)
+        ?? candles.filter((candle) => candle.closeTime <= timestamp).at(-1) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private quantityTolerance(sizeDecimals: number): number {
     return Math.max(1e-10, 10 ** -sizeDecimals * 1e-6);
   }
@@ -376,6 +390,7 @@ export class PaperExecutionService {
     fill: Awaited<ReturnType<ExecutionVenue["orderFills"]>>,
     position: OpenPosition,
     balance: number,
+    context?: { trend: MarketCandle[]; signal: MarketCandle[] },
   ): JournalEvent {
     return {
       botName: this.config.getOrThrow<string>("BOT_NAME"),
@@ -402,6 +417,10 @@ export class PaperExecutionService {
       indicators: signal.indicators,
       reason: "SIGNAL",
       realizedPnl: null,
+      context: context ? {
+        trendCandles: [...context.trend.slice(-10)],
+        entryCandles: [...context.signal.slice(-20)],
+      } : undefined,
       position,
     };
   }
@@ -482,6 +501,7 @@ export class PaperExecutionService {
     },
     quote: MarketQuote,
     reason: "STOP" | "TARGET" | "EMERGENCY",
+    exitCandle: MarketCandle | null = null,
   ): JournalEvent {
     if (![fill.timestamp, fill.quantity, fill.price, fill.fee, fill.realizedPnl, fill.funding]
       .every(Number.isFinite) ||
@@ -511,6 +531,7 @@ export class PaperExecutionService {
       fee: fill.fee,
       funding: fill.funding,
       fundingCharges: fill.fundingCharges,
+      exitCandle,
       balance: balance + fill.realizedPnl - fill.fee - fill.funding,
       stop: position.stop,
       target: position.target,

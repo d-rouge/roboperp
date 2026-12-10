@@ -3,6 +3,17 @@ import type { JournalEvent } from "./journal.types.js";
 
 export const PAPER_EVENT_MODEL = "ExecutionEvent";
 
+const CandleSnapshotSchema = new Schema({
+  openTime: { type: Number, required: true },
+  closeTime: { type: Number, required: true },
+  open: { type: Number, required: true },
+  high: { type: Number, required: true },
+  low: { type: Number, required: true },
+  close: { type: Number, required: true },
+  volume: { type: Number, required: true },
+  trades: { type: Number, required: true },
+}, { _id: false });
+
 export const PaperEventSchema = new Schema<JournalEvent>({
   botName: { type: String, required: true },
   network: { type: String, enum: ["mainnet", "testnet"], required: true },
@@ -29,6 +40,14 @@ export const PaperEventSchema = new Schema<JournalEvent>({
   reason: { type: String, enum: ["SIGNAL", "STOP", "TARGET", "EMERGENCY"], required: true },
   realizedPnl: { type: Number, default: null },
   funding: { type: Number, default: 0 },
+  context: {
+    type: {
+      trendCandles: { type: [CandleSnapshotSchema], required: true },
+      entryCandles: { type: [CandleSnapshotSchema], required: true },
+    },
+    default: undefined,
+  },
+  exitCandle: { type: CandleSnapshotSchema, default: null },
   fundingCharges: {
     type: [{ timestamp: { type: Number, required: true }, amount: { type: Number, required: true }, _id: false }],
     default: [],

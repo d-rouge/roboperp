@@ -84,6 +84,47 @@ export class BotsController {
     return configuration;
   }
 
+  @Get('bots/:name/trades')
+  async trades(@Param('name') name: string, @Query('limit') limit?: string) {
+    if (name.length < 1 || name.length > 100) {
+      throw new BadRequestException('Invalid bot name');
+    }
+    const parsed = Number(limit ?? 10);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 50) {
+      throw new BadRequestException('limit must be an integer between 1 and 50');
+    }
+    const result = await this.bots.getTrades(name, parsed);
+    if (!result) throw new NotFoundException('Bot not found');
+    return result;
+  }
+
+  @Get('bots/:name/trades/:tradeId')
+  async trade(@Param('name') name: string, @Param('tradeId') tradeId: string) {
+    if (name.length < 1 || name.length > 100) {
+      throw new BadRequestException('Invalid bot name');
+    }
+    if (tradeId.length < 1 || tradeId.length > 120) {
+      throw new BadRequestException('Invalid trade id');
+    }
+    const result = await this.bots.getTrade(name, tradeId);
+    if (!result) throw new NotFoundException('Trade not found');
+    return result;
+  }
+
+  @Get('bots/:name/logs')
+  async logs(@Param('name') name: string, @Query('limit') limit?: string) {
+    if (name.length < 1 || name.length > 100) {
+      throw new BadRequestException('Invalid bot name');
+    }
+    const parsed = Number(limit ?? 50);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+      throw new BadRequestException('limit must be an integer between 1 and 200');
+    }
+    const result = await this.bots.getLogs(name, parsed);
+    if (!result) throw new NotFoundException('Bot not found');
+    return result;
+  }
+
   @Get('bots/:name/performance')
   async performance(@Param('name') name: string, @Query('date') date?: string) {
     if (name.length < 1 || name.length > 100) {

@@ -70,7 +70,7 @@ export class PaperTradingService {
     const quote = await this.market.getTopOfBook();
     const finalBlock = await entryBlockReason();
     if (finalBlock) return { action: "NONE", reason: finalBlock };
-    const result = await this.execution.open(candidate, quote);
+    const result = await this.execution.open(candidate, quote, Date.now(), { trend, signal });
     if (!result.executed) {
       await this.decisions.recordRejected(candidate, quote.timestamp, result.reason);
     }

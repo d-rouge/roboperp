@@ -9,11 +9,12 @@ import { PaperTradingService } from "./paper-trading.service.js";
 import { BotsModule } from "../bots/bots.module.js";
 import { StrategyRunnerService } from "./strategy-runner.service.js";
 import { ExecutionModule } from "../execution/execution.module.js";
+import { BotLogModule } from "../observability/bot-log.module.js";
 
 @Module({
   imports: [
     ExecutionModule, JournalModule, MarketDataModule, RiskModule, StrategyModule,
-    DecisionsModule, BotsModule,
+    DecisionsModule, BotsModule, BotLogModule,
   ],
   providers: [PaperExecutionService, PaperTradingService, StrategyRunnerService],
   exports: [PaperExecutionService, PaperTradingService, StrategyRunnerService],

@@ -226,3 +226,26 @@
   overflow-wrap: anywhere;
 }
 
+
+.trade-review__list,
+.trade-review__charges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
+
+.trade-review__charges {
+  font-variant-numeric: tabular-nums;
+}
+
+.trade-review__detail {
+  margin: 12px 0 18px 8px;
+}
+
+.trade-review__logs {
+  margin-top: 16px;
+  font-size: 0.9rem;
+}

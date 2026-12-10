@@ -1,10 +1,14 @@
 import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
 import { ObservabilityService } from "./observability.service.js";
+import { BotLogService } from "./bot-log.service.js";
 import { parsePage } from "./pagination.js";
 
 @Controller()
 export class StatusController {
-  constructor(private readonly observability: ObservabilityService) {}
+  constructor(
+    private readonly observability: ObservabilityService,
+    private readonly logs: BotLogService,
+  ) {}
 
   @Get("health")
   health() {
@@ -14,6 +18,12 @@ export class StatusController {
   @Get("status")
   status() {
     return this.observability.status();
+  }
+
+  @Get("logs")
+  async logsPage(@Query("limit") limit?: string) {
+    const page = parsePage(limit);
+    return { entries: await this.logs.page(page.limit) };
   }
 
   @Get("journal")

@@ -1,4 +1,5 @@
 import type { OpenPosition } from "../risk/risk.types.js";
+import type { MarketCandle } from "../market-data/market-data.types.js";
 import type { ExecutionMode } from "../execution/execution-venue.js";
 import type { Direction, StrategySignal } from "../strategy/strategy.types.js";
 
@@ -31,5 +32,9 @@ export interface JournalEvent {
   funding?: number;
   /** Per-hour funding charges with the exchange timestamp that was debited. */
   fundingCharges?: { timestamp: number; amount: number }[];
+  /** Candles that produced the signal, snapshotted so the cache can rotate. */
+  context?: { trendCandles: MarketCandle[]; entryCandles: MarketCandle[] };
+  /** The candle in which the protection triggered. */
+  exitCandle?: MarketCandle | null;
   position: OpenPosition | null;
 }

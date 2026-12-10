@@ -173,6 +173,50 @@ export class BotsService implements OnModuleDestroy {
     };
   }
 
+  private async reviewContext(name: string) {
+    const bot = await this.repository.bots().findOne(
+      { _id: name }, { projection: { network: 1, 'settings.execution.mode': 1 } },
+    );
+    if (!bot) return null;
+    if (!bot.network) {
+      throw new ConflictException('Restart the bot to register its network');
+    }
+    return { network: bot.network, mode: modeOf(bot) };
+  }
+
+  async getTrades(name: string, limit: number) {
+    const context = await this.reviewContext(name);
+    if (!context) return null;
+    const trades = await this.repository.recentTrades(name, context.network, context.mode, limit);
+    return { mode: context.mode, trades };
+  }
+
+  async getTrade(name: string, tradeId: string) {
+    const context = await this.reviewContext(name);
+    if (!context) return null;
+    const events = await this.repository.tradeEvents(name, context.network, context.mode, tradeId);
+    if (events.length === 0) return null;
+    const open = events.find((event) => (event as { type?: string }).type === 'OPEN');
+    const close = events.find((event) => (event as { type?: string }).type === 'CLOSE');
+    const openedAt = (open as { timestamp?: number } | undefined)?.timestamp;
+    const closedAt = (close as { timestamp?: number } | undefined)?.timestamp
+      ?? openedAt ?? Date.now();
+    const logs = openedAt === undefined ? [] : await this.repository.botLogs(
+      name, context.network, context.mode, openedAt - 300_000, closedAt + 60_000, 100,
+    );
+    return { mode: context.mode, tradeId, events, logs };
+  }
+
+  async getLogs(name: string, limit: number) {
+    const context = await this.reviewContext(name);
+    if (!context) return null;
+    const now = Date.now();
+    const logs = await this.repository.botLogs(
+      name, context.network, context.mode, now - 7 * 86_400_000, now, limit,
+    );
+    return { mode: context.mode, logs };
+  }
+
   async getMarkets(name: string) {
     const bot = await this.repository.bots().findOne(
       { _id: name }, { projection: { network: 1, 'settings.operationContext': 1 } },
