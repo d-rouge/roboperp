@@ -28,6 +28,7 @@ export const PaperEventSchema = new Schema<JournalEvent>({
   indicators: { type: Schema.Types.Mixed, required: true },
   reason: { type: String, enum: ["SIGNAL", "STOP", "TARGET", "EMERGENCY"], required: true },
   realizedPnl: { type: Number, default: null },
+  funding: { type: Number, default: 0 },
   position: { type: Schema.Types.Mixed, default: null },
 }, { collection: "execution_events", strict: "throw", versionKey: false });
 

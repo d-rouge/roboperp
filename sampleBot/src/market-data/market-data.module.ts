@@ -30,6 +30,6 @@ export function marketInfoClient(config: ConfigService): InfoClient {
     CandleHistoryService,
     MarketMonitorService,
   ],
-  exports: [HyperliquidMarketDataAdapter, CandleHistoryService, MarketMonitorService],
+  exports: [MARKET_INFO_CLIENT, HyperliquidMarketDataAdapter, CandleHistoryService, MarketMonitorService],
 })
 export class MarketDataModule {}

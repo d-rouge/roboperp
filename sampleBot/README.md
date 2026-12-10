@@ -349,10 +349,12 @@ selects an implementation from `settings.execution.mode` (seeded from
 `EXECUTION_MODE` at startup, so a change requires a restart).
 
 - `paper` (default): `PaperVenue` fills the entry at the observed touch plus
-  `SLIPPAGE_BPS`, charges `FEE_BPS`, and evaluates the stop/target against
-  closed 5-minute candles, stopping first when one candle touches both. It
-  never signs or sends an order, so no API-agent key is required. Position and
+  `SLIPPAGE_BPS`, charges `FEE_BPS`, accrues the account's real hourly funding
+  for the held interval, and evaluates the stop/target against closed
+  5-minute candles, stopping first when one candle touches both. It never
+  signs or sends an order, so no API-agent key is required. Position and
   protection come from the journal, so a restart keeps the simulated trade.
+  Funding is recorded on the close event and netted from realized P&L.
 - `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
   exchange-native stop/target triggers on the configured network.
 
@@ -360,8 +362,14 @@ selects an implementation from `settings.execution.mode` (seeded from
 and exchange runs never mix PnL, limits, or performance. Events written before
 execution modes existed are treated as `exchange`.
 
-`npm run strategy:step` performs one non-entry evaluation; new orders still
-require Play and the bot's persisted enabled state. The controller Play action
+Both modes start from Play: the strategy never opens a position on its own.
+Play requires the bot to be online and the strategy to be compatible; only
+exchange mode additionally requires a configured API agent. Fees come from the
+account's public fee endpoint at startup, so paper P&L uses the same taker rate
+as exchange execution.
+
+`npm run strategy:step` performs one evaluation and, like the runner, only
+opens a position while Play is enabled (it never bypasses the gate). The controller Play action
 runs the strategy at candle intervals. Stop blocks new entries while the bot
 continues checking and reconciling any open exchange position.
 
@@ -371,7 +379,7 @@ current closed candle must break its high/low in the direction of the
 Incomplete or stale series do not produce trades. Signal IDs are stable by
 market, candle, and direction.
 
-Sizing limits estimated stop risk to 0.25% of the allocated capital, accounts
+Sizing limits estimated stop risk to `RISK_PER_TRADE` of the allocated capital, accounts
 for configured leverage and estimated fees, and rounds quantity down to the
 verified asset's `szDecimals`. The entry is a price-protected IOC order; the
 price limit uses `SLIPPAGE_BPS`. The bot reads current account availability

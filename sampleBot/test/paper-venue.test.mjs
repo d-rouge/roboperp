@@ -63,6 +63,16 @@ function fakeJournal() {
   };
 }
 
+function fakeInfo(rates = []) {
+  return {
+    async fundingHistory() {
+      return rates.map((fundingRate, index) => ({
+        coin: "BTC", fundingRate, premium: "0", time: now + index * 3_600_000,
+      }));
+    },
+  };
+}
+
 function fakeMarket(candles = []) {
   return {
     candles,
@@ -74,7 +84,7 @@ function fakeMarket(candles = []) {
 test("paper venue opens and closes a simulated position without any exchange order", async () => {
   const journal = fakeJournal();
   const market = fakeMarket();
-  const venue = new PaperVenue(config, journal, market);
+  const venue = new PaperVenue(config, journal, market, fakeInfo(["0.0001"]));
   const service = new PaperExecutionService(
     journal,
     new RiskService(config),
@@ -111,6 +121,11 @@ test("paper venue opens and closes a simulated position without any exchange ord
   assert.equal(closed.event.mode, "paper");
   assert.equal(closed.event.quantity, position.quantity);
 
+  // Funding is charged to the held notional at the real hourly rate.
+  const expectedFunding = position.quantity * position.entryPrice * 0.0001;
+  assert.ok(Math.abs(closed.event.funding - expectedFunding) < 1e-9);
+  assert.ok(closed.event.funding > 0);
+
   const state = await service.replay();
   assert.equal(state.position, null);
   assert.equal(state.closedTrades.length, 1);
@@ -120,7 +135,7 @@ test("paper venue opens and closes a simulated position without any exchange ord
 test("paper venue reports a target exit and keeps modes isolated", async () => {
   const journal = fakeJournal();
   const market = fakeMarket();
-  const venue = new PaperVenue(config, journal, market);
+  const venue = new PaperVenue(config, journal, market, fakeInfo(["0.0001"]));
   const service = new PaperExecutionService(
     journal,
     new RiskService(config),

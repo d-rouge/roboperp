@@ -148,7 +148,8 @@ export class PaperExecutionService {
           const openEvent = this.openEvent(signal, quote, plan, fill, position, state.balance);
           await this.journal.append(openEvent);
           await this.journal.append(this.closeEvent(
-            position, state.balance - fill.fee, closeFill, executableQuote, "EMERGENCY",
+            position, state.balance - fill.fee,
+            { ...closeFill, funding: 0 }, executableQuote, "EMERGENCY",
           ));
         } catch (closeError) {
           throw new AggregateError(
@@ -256,8 +257,9 @@ export class PaperExecutionService {
       const notional = fills.reduce((total, fill) => total + Number(fill.px) * Number(fill.sz), 0);
       const fee = fills.reduce((total, fill) => total + Number(fill.fee), 0);
       const gross = fills.reduce((total, fill) => total + Number(fill.closedPnl), 0);
+      const funding = fills.reduce((total, fill) => total + (fill.funding ?? 0), 0);
       const tolerance = this.quantityTolerance(position.sizeDecimals ?? 5);
-      if (![quantity, notional, fee, gross].every(Number.isFinite) ||
+      if (![quantity, notional, fee, gross, funding].every(Number.isFinite) ||
         quantity <= 0 || Math.abs(quantity - position.quantity) > tolerance) {
         throw new Error("Protective-order fills do not reconcile with the closed exchange position");
       }
@@ -266,7 +268,7 @@ export class PaperExecutionService {
       const reason = stopFill ? "STOP" : "TARGET";
       const event = this.closeEvent(position, state.balance, {
         timestamp: Math.max(...fills.map((fill) => fill.time)),
-        quantity, price: notional / quantity, fee, realizedPnl: gross,
+        quantity, price: notional / quantity, fee, realizedPnl: gross, funding,
       }, quote, reason);
       await this.journal.append(event);
       return { executed: true, event };
@@ -323,9 +325,10 @@ export class PaperExecutionService {
         }
         const gross = (event.price - position.entryPrice) * position.quantity
           * (position.direction === "LONG" ? 1 : -1);
+        const funding = event.funding ?? 0;
         if (event.realizedPnl === null
-          || !this.equal(event.realizedPnl, gross - position.entryFee - event.fee)
-          || !this.equal(event.balance, state.balance + gross - event.fee)) {
+          || !this.equal(event.realizedPnl, gross - position.entryFee - event.fee - funding)
+          || !this.equal(event.balance, state.balance + gross - event.fee - funding)) {
           throw new Error(`Inconsistent realized P&L for event ${event.eventId}`);
         }
         state.position = null;
@@ -466,16 +469,20 @@ export class PaperExecutionService {
   private closeEvent(
     position: OpenPosition,
     balance: number,
-    fill: { timestamp: number; quantity: number; price: number; fee: number; realizedPnl: number },
+    fill: {
+      timestamp: number; quantity: number; price: number; fee: number;
+      realizedPnl: number; funding: number;
+    },
     quote: MarketQuote,
     reason: "STOP" | "TARGET" | "EMERGENCY",
   ): JournalEvent {
-    if (![fill.timestamp, fill.quantity, fill.price, fill.fee, fill.realizedPnl].every(Number.isFinite) ||
+    if (![fill.timestamp, fill.quantity, fill.price, fill.fee, fill.realizedPnl, fill.funding]
+      .every(Number.isFinite) ||
       fill.quantity <= 0 || fill.price <= 0 || fill.fee < 0) {
       throw new Error("Invalid Hyperliquid close fills");
     }
     const observedExit = position.direction === "LONG" ? quote.bid : quote.ask;
-    const realizedPnl = fill.realizedPnl - position.entryFee - fill.fee;
+    const realizedPnl = fill.realizedPnl - position.entryFee - fill.fee - fill.funding;
     return {
       botName: this.config.getOrThrow<string>("BOT_NAME"),
       network: this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
@@ -495,7 +502,8 @@ export class PaperExecutionService {
       spread: quote.ask - quote.bid,
       slippage: Math.abs(fill.price - observedExit),
       fee: fill.fee,
-      balance: balance + fill.realizedPnl - fill.fee,
+      funding: fill.funding,
+      balance: balance + fill.realizedPnl - fill.fee - fill.funding,
       stop: position.stop,
       target: position.target,
       indicators: position.signal.indicators,

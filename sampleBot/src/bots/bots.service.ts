@@ -120,9 +120,11 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
       }
     }
     let effectiveSettings = settings;
-    if (apiWallet) {
+    // Fees are public account data: read them even without an agent key so
+    // paper mode trades with the same real rates.
+    if (accountAddress) {
       const fees = await marketInfoClient(this.config).userFees({
-        user: apiWallet.accountAddress as `0x${string}`,
+        user: accountAddress as `0x${string}`,
       });
       const fee = operationContext === "spot" ? fees.userSpotCrossRate : fees.userCrossRate;
       if (!/^\d+(?:\.\d+)?$/.test(fee)) {

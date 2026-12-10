@@ -21,6 +21,8 @@ export interface ExchangeProtection {
 export interface ProtectiveFill {
   coin: string;
   cloid?: `0x${string}`;
+  /** Funding accrued since entry, positive when the position pays. */
+  funding?: number;
   oid: number;
   px: string;
   sz: string;

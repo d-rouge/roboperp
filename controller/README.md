@@ -34,7 +34,8 @@ process. In exchange mode Play requires the bot to be online with a configured
 API agent; entries are protected IOC orders with exchange-native
 stop-loss/take-profit orders, and the selected network determines where orders
 are sent. In paper mode no key is required: fills are simulated from real
-market data and never reach an exchange. The execution mode is shown and edited
+market data and never reach an exchange, but Play is still required. Funding is
+accrued with the real hourly rate and fees use the account's taker rate. The execution mode is shown and edited
 under *Broker & execution* and applies after a bot restart. On the
 configuration page, click an editable value to change it directly
 in its row: strategy, EMA and ATR periods, risk limits, exit rules, broker and

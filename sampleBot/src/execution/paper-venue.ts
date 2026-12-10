@@ -1,9 +1,11 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CandleHistoryService } from "../market-data/candle-history.service.js";
+import { MARKET_INFO_CLIENT } from "../market-data/hyperliquid-market-data.adapter.js";
 import type { MarketQuote } from "../market-data/market-data.types.js";
 import { JournalService } from "../journal/journal.service.js";
 import type { Direction } from "../strategy/strategy.types.js";
+import type { InfoClient } from "@nktkas/hyperliquid";
 import { clientOrderId, ExchangeFillUnavailableError } from "../paper-execution/hyperliquid-execution.adapter.js";
 import type {
   ExchangeFill, ExchangeProtection, ExecutionMode, FillTotals, ProtectiveFill,
@@ -32,6 +34,7 @@ interface LedgerPosition {
  */
 @Injectable()
 export class PaperVenue {
+  private readonly logger = new Logger(PaperVenue.name);
   private readonly syntheticFills = new Map<number, {
     price: number;
     quantity: number;
@@ -45,6 +48,7 @@ export class PaperVenue {
     private readonly config: ConfigService,
     private readonly journal: JournalService,
     private readonly market: CandleHistoryService,
+    @Inject(MARKET_INFO_CLIENT) private readonly info: Pick<InfoClient, "fundingHistory">,
   ) {}
 
   private mode(): ExecutionMode {
@@ -75,7 +79,7 @@ export class PaperVenue {
     const position = await this.ledger();
     if (position) {
       this.pendingEntry = null;
-      if (await this.protectiveFill(position)) return 0;
+      if (await this.protectiveFill(position, false)) return 0;
       return position.quantity * (position.direction === "LONG" ? 1 : -1);
     }
     // The service sizes the entry before its journal event exists, so report
@@ -141,12 +145,34 @@ export class PaperVenue {
     const position = await this.ledger();
     if (!position || position.market !== market) return [];
     if (!position.protectiveClientOrderIds.some((id) => clientOrderIds.includes(id))) return [];
-    const fill = await this.protectiveFill(position);
+    const fill = await this.protectiveFill(position, true);
     return fill ? [fill] : [];
   }
 
   async cancelByClientOrderIds(): Promise<void> {
     // Simulated triggers are derived from the journal, so there is nothing to cancel.
+  }
+
+  /** Real Hyperliquid funding for the held interval, positive when paid. */
+  private async funding(position: LedgerPosition, endTime: number): Promise<number> {
+    try {
+      const history = await this.info.fundingHistory({
+        coin: position.market,
+        startTime: position.openedAt,
+        endTime,
+      });
+      const rate = history.reduce((total, entry) => {
+        const value = Number(entry.fundingRate);
+        if (!Number.isFinite(value)) throw new Error("Invalid funding rate from Hyperliquid");
+        return total + value;
+      }, 0);
+      const funding = position.quantity * position.entryPrice * rate
+        * (position.direction === "LONG" ? 1 : -1);
+      return Number.isFinite(funding) ? funding : 0;
+    } catch (error) {
+      this.logger.warn(`Paper funding lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    }
   }
 
   private async ledger(): Promise<LedgerPosition | null> {
@@ -176,7 +202,9 @@ export class PaperVenue {
     return position;
   }
 
-  private async protectiveFill(position: LedgerPosition): Promise<ProtectiveFill | null> {
+  private async protectiveFill(
+    position: LedgerPosition, withFunding: boolean,
+  ): Promise<ProtectiveFill | null> {
     const elapsed = Date.now() - position.openedAt;
     const count = Math.min(
       MAX_EVALUATED_CANDLES,
@@ -194,6 +222,7 @@ export class PaperVenue {
         : position.target * (long ? 1 - this.slippage() : 1 + this.slippage());
       const gross = (long ? exitPrice - position.entryPrice : position.entryPrice - exitPrice)
         * position.quantity;
+      const funding = withFunding ? await this.funding(position, candle.closeTime) : 0;
       return {
         coin: position.market,
         cloid: stopHit
@@ -204,6 +233,7 @@ export class PaperVenue {
         sz: String(position.quantity),
         fee: String(exitPrice * position.quantity * this.feeRate()),
         closedPnl: String(gross),
+        funding,
         time: candle.closeTime,
       };
     }

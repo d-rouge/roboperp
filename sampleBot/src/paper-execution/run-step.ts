@@ -7,7 +7,8 @@ async function runStep(): Promise<void> {
     logger: ["error", "warn"],
   });
   try {
-    console.log(JSON.stringify(await app.get(PaperTradingService).step(), null, 2));
+    // Play is required for every broker, paper included.
+    console.log(JSON.stringify(await app.get(PaperTradingService).step(true, true), null, 2));
   } finally {
     await app.close();
   }

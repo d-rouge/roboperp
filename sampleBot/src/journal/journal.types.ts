@@ -27,5 +27,7 @@ export interface JournalEvent {
   indicators: StrategySignal["indicators"];
   reason: "SIGNAL" | "STOP" | "TARGET" | "EMERGENCY";
   realizedPnl: number | null;
+  /** Funding accrued while the position was open; positive means paid. */
+  funding?: number;
   position: OpenPosition | null;
 }
