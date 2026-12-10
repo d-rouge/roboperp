@@ -73,6 +73,16 @@ function fakeInfo(rates = []) {
   };
 }
 
+function fakeInfoAt(records) {
+  return {
+    async fundingHistory() {
+      return records.map((record) => ({
+        coin: "BTC", fundingRate: record.fundingRate, premium: "0", time: record.time,
+      }));
+    },
+  };
+}
+
 function fakeMarket(candles = []) {
   return {
     candles,
@@ -162,4 +172,77 @@ test("paper venue reports a target exit and keeps modes isolated", async () => {
   // The same journal exposes nothing to the exchange broker.
   assert.deepEqual(await journal.list("sampleBot", "testnet", "exchange"), []);
   assert.equal(journal.events.every((event) => event.mode === "paper"), true);
+});
+
+test("paper fills walk the book for a weighted price and stop at available depth", async () => {
+  const venue = new PaperVenue(config, fakeJournal(), fakeMarket(), fakeInfo());
+  const levels = {
+    ...quote(),
+    askLevels: [{ price: 101, size: 1 }, { price: 101.01, size: 10 }],
+  };
+  const fill = await venue.executeIoc(
+    "BTC", "LONG", levels, 2, false, "0x00000000000000000000000000000001",
+  );
+  assert.equal(fill.quantity, 2);
+  assert.ok(Math.abs(fill.price - 101.005) < 1e-9);
+
+  const partial = await venue.executeIoc(
+    "BTC", "LONG", { ...quote(), askLevels: [{ price: 101, size: 1 }] }, 3, false,
+    "0x00000000000000000000000000000002",
+  );
+  assert.equal(partial.quantity, 1);
+});
+
+test("paper funding uses the notional at the settlement price", async () => {
+  const journal = fakeJournal();
+  const market = fakeMarket();
+  const records = [];
+  const venue = new PaperVenue(config, journal, market, fakeInfoAt(records));
+  const service = new PaperExecutionService(
+    journal, new RiskService(config), config,
+    { entryBlockReason: async () => null }, venue,
+  );
+  const opened = await service.open(signal(), quote());
+  assert.equal(opened.executed, true);
+  const position = (await service.replay()).position;
+
+  const settlement = position.openedAt + 60_000;
+  records.push({ time: settlement, fundingRate: "0.001" });
+  market.candles = [{
+    openTime: position.openedAt, closeTime: settlement - 1,
+    open: 190, high: 205, low: 185, close: 200, volume: 1, trades: 1,
+  }];
+  const charges = await venue.fundingCharges("BTC", position.openedAt, position.openedAt + 120_000);
+  assert.equal(charges.length, 1);
+  assert.equal(charges[0].timestamp, settlement);
+  assert.ok(Math.abs(charges[0].amount - position.quantity * 200 * 0.001) < 1e-9);
+
+  // Nothing outside the holding window is charged.
+  const outside = await venue.fundingCharges("BTC", settlement + 1, settlement + 120_000);
+  assert.equal(outside.filter((charge) => charge.timestamp <= settlement).length, 0);
+});
+
+test("a gap through the stop fills at the first available price", async () => {
+  const journal = fakeJournal();
+  const market = fakeMarket();
+  const venue = new PaperVenue(config, journal, market, fakeInfo());
+  const service = new PaperExecutionService(
+    journal, new RiskService(config), config,
+    { entryBlockReason: async () => null }, venue,
+  );
+  await service.open(signal(), quote());
+  const position = (await service.replay()).position;
+  const gapOpen = position.stop - 50;
+  market.candles = [{
+    openTime: position.openedAt + 300_000,
+    closeTime: position.openedAt + 599_999,
+    open: gapOpen, high: gapOpen + 5, low: gapOpen - 10, close: gapOpen - 5,
+    volume: 1, trades: 1,
+  }];
+  const fills = await venue.protectiveFills(
+    "BTC", position.openedAt, position.protectiveClientOrderIds,
+  );
+  assert.equal(fills.length, 1);
+  const expected = gapOpen * (1 - 2 / 10_000);
+  assert.ok(Math.abs(Number(fills[0].px) - expected) < 1e-9);
 });

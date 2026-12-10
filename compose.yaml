@@ -58,6 +58,9 @@ services:
       - backend
     labels:
       traefik.enable: "true"
+      # The controller also joins `backend` to reach the bot; without this the
+      # provider may advertise the backend address, which Traefik cannot reach.
+      traefik.docker.network: roboperp_edge
       traefik.http.routers.controller.rule: Host(`${CONTROLLER_HOST:?set CONTROLLER_HOST in .env}`)
       traefik.http.routers.controller.entrypoints: websecure
       traefik.http.routers.controller.tls: "true"
@@ -93,8 +96,12 @@ services:
       - ALL
 
 networks:
+  # Fixed names keep `traefik.docker.network` valid regardless of the Compose
+  # project name. One stack per host is the intended deployment.
   edge:
+    name: roboperp_edge
   backend:
+    name: roboperp_backend
 
 volumes:
   letsencrypt:

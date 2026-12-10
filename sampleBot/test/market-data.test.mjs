@@ -71,6 +71,8 @@ test("fetches closed history and BTC perpetual quotes", async () => {
   assert.deepEqual(await market.getTopOfBook(now), {
     market: "BTC", szDecimals: 5,
     timestamp: now - 500, bid: 100, bidSize: 2, ask: 101, askSize: 3,
+    bidLevels: [{ price: 100, size: 2 }],
+    askLevels: [{ price: 101, size: 3 }],
   });
 });
 
@@ -88,6 +90,7 @@ test("quotes executable depth inside the protection band, not only the touch", a
   assert.equal(quote.bidSize, 3.5);
   // Ask band 101 * 1.0002 = 101.0202 keeps 101 and 101.01, drops 102.
   assert.equal(quote.askSize, 5);
+  assert.deepEqual(quote.askLevels?.map((level) => level.price), [101, 101.01, 102]);
 });
 
 test("rejects history with missing, duplicate, open, or invalid candles", async (t) => {

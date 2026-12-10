@@ -1,0 +1,62 @@
+# Local end-to-end check of `compose.yaml` without the public deployment pieces.
+#
+#   docker compose -f compose.yaml -f compose.local.yaml up -d --build
+#   curl -H 'Host: controller.localhost' http://127.0.0.1:8081/api/health
+#
+# Differences from the published stack: Traefik listens on plain HTTP at :8081
+# without ACME, and a throwaway MongoDB container replaces Atlas. Everything
+# else - images, entrypoints, labels, security options, the controller->bot call
+# - is the real configuration.
+services:
+  traefik:
+    command: !override
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --entrypoints.web.address=:80
+      - --log.level=INFO
+    ports: !override
+      - "8081:80"
+
+  controller:
+    env_file: !override
+      - ./controller/api/.env.example
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/roboperp_local
+      CONTROLLER_AUTH: required
+      CONTROLLER_ADMIN_USERNAME: admin
+      CONTROLLER_ADMIN_PASSWORD: local-test-password-123
+      CONTROLLER_SESSION_HOURS: "12"
+      COOKIE_SECURE: "false"
+      BOT_API_URL: http://bot:3000
+    # Same middleware chain as the published labels, minus TLS.
+    labels: !override
+      traefik.enable: "true"
+      traefik.docker.network: roboperp_edge
+      traefik.http.routers.controller.rule: Host(`controller.localhost`)
+      traefik.http.routers.controller.entrypoints: web
+      traefik.http.routers.controller.middlewares: controller-headers@docker
+      traefik.http.services.controller.loadbalancer.server.port: "3100"
+      traefik.http.middlewares.controller-headers.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.controller-headers.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.controller-headers.headers.frameDeny: "true"
+      traefik.http.middlewares.controller-headers.headers.referrerPolicy: no-referrer
+
+  bot:
+    # The examples never contain the agent private key.
+    env_file: !override
+      - ./sampleBot/.env.example
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/roboperp_local
+      BOT_NAME: composeBot
+      MARKET_MONITOR_ENABLED: "false"
+      EXECUTION_MODE: paper
+    networks: !override
+      - backend
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true

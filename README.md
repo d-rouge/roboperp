@@ -83,6 +83,25 @@ Bot and controller instructions live in their own READMEs:
 - [`controller/README.md`](./controller/README.md)
 - [`strategies/README.md`](./strategies/README.md)
 
+### Local end-to-end check
+
+`compose.local.yaml` overrides the published stack for a throwaway local run:
+plain HTTP on `:8081`, a MongoDB container instead of Atlas, and the example
+environment files (so no secrets). It exercises the same images, networks,
+Traefik labels and the controller-to-bot call:
+
+```bash
+ACME_EMAIL=local@example.com CONTROLLER_HOST=controller.localhost \
+  docker compose -p roboperp-local -f compose.yaml -f compose.local.yaml up -d --build
+curl -s -H 'Host: controller.localhost' http://127.0.0.1:8081/api/health
+docker compose -p roboperp-local -f compose.yaml -f compose.local.yaml down -v
+```
+
+The Traefik network used by the controller is pinned with
+`traefik.docker.network=roboperp_edge`: the controller also joins `backend` to
+reach the bot, and without the label the provider can advertise the wrong
+address and every request times out with `504`.
+
 ## Publishing a test deployment
 
 The published stack runs two application containers plus a TLS proxy:

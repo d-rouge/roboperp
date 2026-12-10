@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CandleHistoryService } from "../market-data/candle-history.service.js";
+import type { CachedCandle } from "../market-data/candle-cache.service.js";
 import { MARKET_INFO_CLIENT } from "../market-data/hyperliquid-market-data.adapter.js";
 import type { MarketQuote } from "../market-data/market-data.types.js";
 import { JournalService } from "../journal/journal.service.js";
@@ -98,14 +99,37 @@ export class PaperVenue {
     reduceOnly: boolean,
     orderClientId: `0x${string}`,
   ): Promise<ExchangeFill> {
-    const reference = direction === "LONG" ? quote.ask : quote.bid;
-    const price = reference * (direction === "LONG" ? 1 + this.slippage() : 1 - this.slippage());
-    const fee = price * quantity * this.feeRate();
+    const long = direction === "LONG";
+    const reference = long ? quote.ask : quote.bid;
+    const limit = reference * (long ? 1 + this.slippage() : 1 - this.slippage());
+    const levels = long ? quote.askLevels : quote.bidLevels;
+    let filled = 0;
+    let notional = 0;
+    if (levels && levels.length > 0) {
+      // Walk the real book like a protected IOC: only levels inside the band
+      // can fill, and a thin side yields a partial fill at its weighted price.
+      for (const level of levels) {
+        if (long ? level.price > limit : level.price < limit) break;
+        const take = Math.min(level.size, quantity - filled);
+        if (!(take > 0)) break;
+        filled += take;
+        notional += take * level.price;
+        if (filled >= quantity - 1e-12) break;
+      }
+    } else {
+      filled = quantity;
+      notional = quantity * limit;
+    }
+    if (!(filled > 0) || !Number.isFinite(notional)) {
+      throw new Error("Paper IOC found no executable liquidity inside the protection band");
+    }
+    const price = notional / filled;
+    const fee = price * filled * this.feeRate();
     const orderId = this.nextOrderId++;
-    this.syntheticFills.set(orderId, { price, quantity, fee, clientOrderId: orderClientId });
+    this.syntheticFills.set(orderId, { price, quantity: filled, fee, clientOrderId: orderClientId });
     if (reduceOnly) this.pendingEntry = null;
-    else this.pendingEntry = { market: quote.market ?? market, direction, quantity };
-    return { orderId, price, quantity, fee, realizedPnl: null, clientOrderId: orderClientId };
+    else this.pendingEntry = { market: quote.market ?? market, direction, quantity: filled };
+    return { orderId, price, quantity: filled, fee, realizedPnl: null, clientOrderId: orderClientId };
   }
 
   async orderFills(
@@ -174,12 +198,16 @@ export class PaperVenue {
         endTime,
       });
       const sign = position.direction === "LONG" ? 1 : -1;
+      const candles = await this.settlementCandles(from, endTime);
       return history
         .filter((entry) => entry.time >= from && entry.time <= endTime)
         .map((entry) => {
           const rate = Number(entry.fundingRate);
           if (!Number.isFinite(rate)) throw new Error("Invalid funding rate from Hyperliquid");
-          const amount = position.quantity * position.entryPrice * rate * sign;
+          // Funding applies to the notional at the settlement instant, not at
+          // entry: use the close of the candle that just ended there.
+          const price = this.priceAt(candles, entry.time) ?? position.entryPrice;
+          const amount = position.quantity * price * rate * sign;
           if (!Number.isFinite(amount) || !Number.isSafeInteger(entry.time) || entry.time <= 0) {
             throw new Error("Invalid funding charge from Hyperliquid");
           }
@@ -189,6 +217,23 @@ export class PaperVenue {
       this.logger.warn(`Paper funding lookup failed: ${error instanceof Error ? error.message : String(error)}`);
       return [];
     }
+  }
+
+  private async settlementCandles(startTime: number, endTime: number): Promise<CachedCandle[]> {
+    const count = Math.min(
+      MAX_EVALUATED_CANDLES,
+      Math.max(2, Math.ceil(Math.max(endTime - startTime, 0) / CANDLE_MS) + 3),
+    );
+    return this.market.getClosedCandles("5m", count);
+  }
+
+  private priceAt(candles: readonly CachedCandle[], time: number): number | null {
+    let price: number | null = null;
+    for (const candle of candles) {
+      if (candle.closeTime > time) break;
+      price = candle.close;
+    }
+    return price;
   }
 
   private async ledger(): Promise<LedgerPosition | null> {
@@ -231,9 +276,14 @@ export class PaperVenue {
       const stopHit = long ? candle.low <= position.stop : candle.high >= position.stop;
       const targetHit = long ? candle.high >= position.target : candle.low <= position.target;
       if (!stopHit && !targetHit) continue;
-      const exitPrice = stopHit
-        ? position.stop * (long ? 1 - this.slippage() : 1 + this.slippage())
-        : position.target * (long ? 1 - this.slippage() : 1 + this.slippage());
+      // A trigger that gaps past its level executes at the candle open, which
+      // is the first price available in that interval.
+      const stopReference = (long ? candle.open <= position.stop : candle.open >= position.stop)
+        ? candle.open : position.stop;
+      const targetReference = (long ? candle.open >= position.target : candle.open <= position.target)
+        ? candle.open : position.target;
+      const reference = stopHit ? stopReference : targetReference;
+      const exitPrice = reference * (long ? 1 - this.slippage() : 1 + this.slippage());
       const gross = (long ? exitPrice - position.entryPrice : position.entryPrice - exitPrice)
         * position.quantity;
       return {

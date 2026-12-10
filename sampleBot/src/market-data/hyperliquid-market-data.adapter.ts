@@ -22,6 +22,18 @@ function positiveNumber(value: string, label: string, allowZero = false): number
   return parsed;
 }
 
+function bookLevels(levels: readonly { px?: string; sz?: string }[] | undefined): { price: number; size: number }[] {
+  return (levels ?? []).map((level) => {
+    if (level?.px === undefined || level?.sz === undefined) {
+      throw new Error("Order book level is incomplete");
+    }
+    return {
+      price: positiveNumber(level.px, "book price"),
+      size: positiveNumber(level.sz, "book size", true),
+    };
+  });
+}
+
 /**
  * Sums the base size available at or better than `limitPrice`. Levels are
  * ordered best first, so the walk stops at the first price outside the band
@@ -117,6 +129,8 @@ export class HyperliquidMarketDataAdapter {
     const slippage = slippageBps / 10_000;
     const bidSize = executableDepth(raw.levels[0], bid * (1 - slippage), "bid");
     const askSize = executableDepth(raw.levels[1], ask * (1 + slippage), "ask");
+    const bidLevels = bookLevels(raw.levels[0]);
+    const askLevels = bookLevels(raw.levels[1]);
     const checkedAt = now ?? Date.now();
     if (bid >= ask || !Number.isSafeInteger(checkedAt) || !Number.isSafeInteger(raw.time)
       || raw.time <= 0
@@ -124,7 +138,10 @@ export class HyperliquidMarketDataAdapter {
       || checkedAt - raw.time > this.config.getOrThrow<number>("MARKET_QUOTE_MAX_AGE_MS")) {
       throw new Error(`Order book ${coin} crossed, future or stale`);
     }
-    return { market, szDecimals, timestamp: raw.time, bid, bidSize, ask, askSize };
+    return {
+      market, szDecimals, timestamp: raw.time, bid, bidSize, ask, askSize,
+      bidLevels, askLevels,
+    };
   }
 
   private async resolveMarket() {

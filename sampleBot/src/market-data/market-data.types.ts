@@ -11,6 +11,11 @@ export interface MarketCandle {
   trades: number;
 }
 
+export interface PriceLevel {
+  price: number;
+  size: number;
+}
+
 export interface MarketQuote {
   market?: string;
   szDecimals?: number;
@@ -27,4 +32,7 @@ export interface MarketQuote {
    * liquidity a protected IOC buy order could reach, not just the touch.
    */
   askSize: number;
+  /** Book levels used to simulate size-weighted paper fills. */
+  bidLevels?: PriceLevel[];
+  askLevels?: PriceLevel[];
 }

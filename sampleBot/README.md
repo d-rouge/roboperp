@@ -351,15 +351,18 @@ only interface the strategy, risk, and journal code know about; the router
 selects an implementation from `settings.execution.mode` (seeded from
 `EXECUTION_MODE` at startup, so a change requires a restart).
 
-- `paper` (default): `PaperVenue` fills the entry at the observed touch plus
-  `SLIPPAGE_BPS`, charges `FEE_BPS`, accrues the account's real hourly funding
-  for the held interval, and evaluates the stop/target against closed
-  5-minute candles, stopping first when one candle touches both. It never
-  signs or sends an order, so no API-agent key is required. Position and
-  protection come from the journal, so a restart keeps the simulated trade.
-  Each hourly charge is recorded on the close event with the exchange
-  timestamp that was debited, so performance attributes it to the right UTC
-  day, and the total is netted from realized P&L.
+- `paper` (default): `PaperVenue` walks the real book inside the
+  `SLIPPAGE_BPS` band for a size-weighted fill and returns a partial fill when
+  the band is thinner than the requested size. Stop and target triggers model
+  gaps by filling at the candle open when the price skipped the level, with
+  the stop evaluated first when one candle touches both. Funding uses the
+  notional at each settlement price (the close of the candle that ended at the
+  exchange timestamp), so charges behave like the venue's own debits. Fees use
+  `FEE_BPS`, which is the account's real taker rate. It never signs or sends an
+  order, so no API-agent key is required. Position and protection come from the
+  journal, so a restart keeps the simulated trade. Charges are recorded on the
+  close event with their settlement timestamps, so performance attributes each
+  to the right UTC day, and the total is netted from realized P&L.
 - `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
   exchange-native stop/target triggers on the configured network. On close it
   reads the account's real funding ledger (`userFunding`) and records each
