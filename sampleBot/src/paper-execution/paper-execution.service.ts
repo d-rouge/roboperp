@@ -337,8 +337,8 @@ export class PaperExecutionService {
         > this.config.getOrThrow<number>("MARKET_QUOTE_MAX_AGE_MS")
       || !Number.isFinite(quote.bid) || quote.bid <= 0
       || !Number.isFinite(quote.ask) || quote.ask <= quote.bid
-      || !Number.isFinite(quote.bidSize) || quote.bidSize <= 0
-      || !Number.isFinite(quote.askSize) || quote.askSize <= 0) {
+      || !Number.isFinite(quote.bidSize) || quote.bidSize < 0
+      || !Number.isFinite(quote.askSize) || quote.askSize < 0) {
       throw new Error("Market quote is missing, invalid or stale");
     }
   }

@@ -104,6 +104,12 @@ export function buildSettingGroups(
           value: `${decimal(settings.execution.targetRMultiplier)}R`,
           description: 'Target expressed as a multiple of risk.',
         },
+        {
+          id: 'slippageBps',
+          label: 'Execution slippage',
+          value: `${decimal(settings.execution.slippageBps)} bps`,
+          description: 'Price protection on entry, and the book depth counted as executable.',
+        },
       ],
     },
   ]

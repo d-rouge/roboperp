@@ -20,7 +20,7 @@ const settings = {
   STOP_ATR_MULTIPLIER: 1.2, TARGET_R_MULTIPLIER: 1.5,
   RISK_PER_TRADE: 0.0025, MAX_DAILY_LOSS: 0.01, MAX_DAILY_TRADES: 4,
   COOLDOWN_CANDLES: 2, FEE_BPS: 4.5, SLIPPAGE_BPS: 2,
-  MARKET_QUOTE_MAX_AGE_MS: 10_000,
+  MARKET_QUOTE_MAX_AGE_MS: 10_000, MIN_ORDER_VALUE_USD: 10,
 };
 const config = { getOrThrow: (key) => settings[key], get: (key) => settings[key] };
 const appliedBot = { entryBlockReason: async () => null };
@@ -230,8 +230,22 @@ test("sizes positions within risk, capital, fees, and visible liquidity", () => 
     + plan.fee + plan.quantity * stopExit * settings.FEE_BPS / 10_000;
   assert.ok(worstLoss <= 25);
   assert.ok(plan.stop < plan.price && plan.target > plan.price);
-  const thin = risk.evaluate(signal(), { ...quote(), bidSize: 0.01 }, state());
-  assert.equal(thin.plan.quantity, 0.01);
+  // A protected IOC only consumes the side it trades, so the opposite side
+  // must not cap the position.
+  const thinAsk = risk.evaluate(signal("LONG"), { ...quote(), bidSize: 50, askSize: 0.12 }, state());
+  assert.equal(thinAsk.plan.quantity, 0.12);
+  const thinBid = risk.evaluate(signal("SHORT"), { ...quote(), bidSize: 0.15, askSize: 50 }, state());
+  assert.equal(thinBid.plan.quantity, 0.15);
+  const ignoredOppositeSide = risk.evaluate(signal("LONG"), { ...quote(), bidSize: 0.12, askSize: 50 }, state());
+  assert.ok(ignoredOppositeSide.plan.quantity > 0.12);
+});
+
+test("rejects orders below the exchange minimum or without executable depth", () => {
+  const risk = new RiskService(config);
+  const dust = risk.evaluate(signal("LONG"), { ...quote(), askSize: 0.00005 }, state());
+  assert.deepEqual(dust, { allowed: false, reason: "order_below_minimum" });
+  const empty = risk.evaluate(signal("LONG"), { ...quote(), askSize: 0 }, state());
+  assert.deepEqual(empty, { allowed: false, reason: "insufficient_liquidity" });
 });
 
 test("applies duplicate, cooldown, loss, and daily UTC trade limits", () => {
@@ -528,11 +542,11 @@ test("sizes non-BTC exchange entries using verified precision, including whole u
     };
     const risk = new RiskService(selected);
     const candidate = { ...signal(), market, id: `${market}:${signal().candle.openTime}:LONG` };
-    const current = { ...quote(), market, szDecimals, bidSize: 1.23456789 };
+    const current = { ...quote(), market, szDecimals, askSize: 1.23456789 };
     const decision = risk.evaluate(candidate, current, state());
     assert.equal(decision.allowed, true);
     assert.equal(decision.plan.quantity, Math.floor(1.23456789 * 10 ** szDecimals) / 10 ** szDecimals);
-    assert.ok(decision.plan.quantity <= current.bidSize);
+    assert.ok(decision.plan.quantity <= current.askSize);
     assert.ok(decision.plan.fee + decision.plan.price * decision.plan.quantity <= state().balance);
     assert.throws(() => risk.evaluate(candidate, quote(), state()), /precision/);
     for (const bad of [null, -1, 1.2, 9, "4", NaN]) {

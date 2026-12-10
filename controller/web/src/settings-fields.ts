@@ -1,8 +1,8 @@
 import { isBotConfiguration, isRecord, type BotConfiguration, type BotSettings } from './bot.types.ts'
 
 export type SettingId = keyof BotSettings['risk'] |
-  'stopAtrMultiplier' | 'targetRMultiplier' | 'strategyId' | 'paperCapitalUsd' | 'leverage' |
-  'marketMonitorEnabled' | 'marketMonitorIntervalMs'
+  'stopAtrMultiplier' | 'targetRMultiplier' | 'slippageBps' | 'strategyId' | 'paperCapitalUsd' |
+  'leverage' | 'marketMonitorEnabled' | 'marketMonitorIntervalMs'
 
 const numberInputs = {
   riskPerTrade: { min: 0, max: 1, step: 'any', unit: '%' },
@@ -11,6 +11,7 @@ const numberInputs = {
   cooldownCandles: { min: 0, max: 20, step: 1, unit: '5-minute candles' },
   stopAtrMultiplier: { min: 0, max: undefined, step: 'any', unit: '× ATR' },
   targetRMultiplier: { min: 0, max: undefined, step: 'any', unit: 'R' },
+  slippageBps: { min: 0, max: 100, step: 'any', unit: 'bps' },
   paperCapitalUsd: { min: 1, max: undefined, step: 'any', unit: 'USDC' },
   leverage: { min: 1, max: 50, step: 1, unit: 'x' },
   marketMonitorIntervalMs: { min: 5, max: 60, step: 1, unit: 'seconds' },
@@ -28,7 +29,8 @@ export function settingInputValue(settings: BotSettings, field: SettingId): stri
     case 'marketMonitorIntervalMs': return String(settings[field] / 1000)
     case 'riskPerTrade': case 'maxDailyLoss': return String(settings.risk[field] * 100)
     case 'maxDailyTrades': case 'cooldownCandles': return String(settings.risk[field])
-    case 'stopAtrMultiplier': case 'targetRMultiplier': return String(settings.execution[field])
+    case 'stopAtrMultiplier': case 'targetRMultiplier': case 'slippageBps':
+      return String(settings.execution[field])
   }
 }
 
@@ -57,7 +59,7 @@ export function updateSetting(settings: BotSettings, field: SettingId, input: st
       return { ...settings, risk: { ...settings.risk, [field]: value / 100 } }
     case 'maxDailyTrades': case 'cooldownCandles':
       return { ...settings, risk: { ...settings.risk, [field]: value } }
-    case 'stopAtrMultiplier': case 'targetRMultiplier':
+    case 'stopAtrMultiplier': case 'targetRMultiplier': case 'slippageBps':
       return { ...settings, execution: { ...settings.execution, [field]: value } }
   }
 }

@@ -28,8 +28,9 @@ function book() {
   };
 }
 
-function adapter(overrides = {}) {
+function adapter(overrides = {}, configValues = {}) {
   const calls = [];
+  const values = { MARKET: "BTC", MARKET_QUOTE_MAX_AGE_MS: 10_000, ...configValues };
   const client = {
     async meta() {
       calls.push("meta");
@@ -46,9 +47,8 @@ function adapter(overrides = {}) {
     ...overrides,
   };
   const config = {
-    get: () => undefined,
+    get: (key) => values[key],
     getOrThrow(key) {
-      const values = { MARKET: "BTC", MARKET_QUOTE_MAX_AGE_MS: 10_000 };
       return values[key];
     },
   };
@@ -72,6 +72,22 @@ test("fetches closed history and BTC perpetual quotes", async () => {
     market: "BTC", szDecimals: 5,
     timestamp: now - 500, bid: 100, bidSize: 2, ask: 101, askSize: 3,
   });
+});
+
+test("quotes executable depth inside the protection band, not only the touch", async () => {
+  const levels = [
+    [{ px: "100", sz: "2", n: 1 }, { px: "99.99", sz: "1.5", n: 1 }, { px: "99.5", sz: "4", n: 1 }],
+    [{ px: "101", sz: "3", n: 1 }, { px: "101.01", sz: "2", n: 1 }, { px: "102", sz: "9", n: 1 }],
+  ];
+  const { market } = adapter(
+    { l2Book: async () => ({ coin: "BTC", time: now - 500, levels }) },
+    { SLIPPAGE_BPS: 2 },
+  );
+  const quote = await market.getTopOfBook(now);
+  // Bid band 100 * 0.9998 = 99.98 keeps 100 and 99.99, drops 99.5.
+  assert.equal(quote.bidSize, 3.5);
+  // Ask band 101 * 1.0002 = 101.0202 keeps 101 and 101.01, drops 102.
+  assert.equal(quote.askSize, 5);
 });
 
 test("rejects history with missing, duplicate, open, or invalid candles", async (t) => {

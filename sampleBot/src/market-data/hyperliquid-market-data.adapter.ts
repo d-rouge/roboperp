@@ -22,6 +22,33 @@ function positiveNumber(value: string, label: string, allowZero = false): number
   return parsed;
 }
 
+/**
+ * Sums the base size available at or better than `limitPrice`. Levels are
+ * ordered best first, so the walk stops at the first price outside the band
+ * a protected IOC order could reach.
+ */
+function executableDepth(
+  levels: readonly { px?: string; sz?: string }[] | undefined,
+  limitPrice: number,
+  side: "bid" | "ask",
+): number {
+  let total = 0;
+  for (const level of levels ?? []) {
+    if (level?.px === undefined || level?.sz === undefined) {
+      throw new Error("Order book level is incomplete");
+    }
+    const price = positiveNumber(level.px, `${side} price`);
+    const size = positiveNumber(level.sz, `${side} size`, true);
+    const withinBand = side === "bid" ? price >= limitPrice : price <= limitPrice;
+    if (!withinBand) break;
+    total += size;
+  }
+  if (!Number.isFinite(total) || total <= 0) {
+    throw new Error(`Order book ${side} has no executable depth inside the protection band`);
+  }
+  return total;
+}
+
 @Injectable()
 export class HyperliquidMarketDataAdapter {
   private readonly logger = new Logger(HyperliquidMarketDataAdapter.name);
@@ -83,8 +110,13 @@ export class HyperliquidMarketDataAdapter {
     }
     const bid = positiveNumber(raw.levels[0][0].px, "bid");
     const ask = positiveNumber(raw.levels[1][0].px, "ask");
-    const bidSize = positiveNumber(raw.levels[0][0].sz, "bidSize");
-    const askSize = positiveNumber(raw.levels[1][0].sz, "askSize");
+    const slippageBps = this.config.get<number>("SLIPPAGE_BPS") ?? 0;
+    if (!Number.isFinite(slippageBps) || slippageBps < 0) {
+      throw new Error("Invalid SLIPPAGE_BPS configuration");
+    }
+    const slippage = slippageBps / 10_000;
+    const bidSize = executableDepth(raw.levels[0], bid * (1 - slippage), "bid");
+    const askSize = executableDepth(raw.levels[1], ask * (1 + slippage), "ask");
     const checkedAt = now ?? Date.now();
     if (bid >= ask || !Number.isSafeInteger(checkedAt) || !Number.isSafeInteger(raw.time)
       || raw.time <= 0

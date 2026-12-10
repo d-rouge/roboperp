@@ -24,6 +24,7 @@ test('every editable value changes only its own setting with correct display-uni
     ['riskPerTrade', '0.5', 'risk', 0.005], ['maxDailyLoss', '2', 'risk', 0.02],
     ['maxDailyTrades', '5', 'risk', 5], ['cooldownCandles', '0', 'risk', 0],
     ['stopAtrMultiplier', '1.8', 'execution', 1.8], ['targetRMultiplier', '2', 'execution', 2],
+    ['slippageBps', '10', 'execution', 10],
     ['marketMonitorIntervalMs', '15', null, 15000],
     ['marketMonitorEnabled', 'false', null, false],
     ['strategyId', 'another-strategy', null, 'another-strategy'],
@@ -36,7 +37,9 @@ test('every editable value changes only its own setting with correct display-uni
     assert.deepEqual(actual, expected)
     assert.equal(settingInputValue(actual, field), input)
     assert.equal(actual.paperCapitalUsd, settings.paperCapitalUsd)
-    assert.equal(actual.execution.slippageBps, settings.execution.slippageBps)
+    if (field !== 'slippageBps') {
+      assert.equal(actual.execution.slippageBps, settings.execution.slippageBps)
+    }
     assert.equal(settings.strategy.trendFastEma, 20)
   }
   assert.equal(settingNumberInput('strategyId'), null)
@@ -52,6 +55,7 @@ test('rejects blank, nonfinite, out-of-range and fractional integer operational 
     ['maxDailyLoss', '10.1'], ['cooldownCandles', '-1'], ['maxDailyTrades', '21'],
     ['marketMonitorIntervalMs', '4'], ['marketMonitorIntervalMs', '61'],
     ['stopAtrMultiplier', '0'], ['targetRMultiplier', '-1'],
+    ['slippageBps', '0'], ['slippageBps', '101'],
     ['marketMonitorEnabled', 'yes'], ['strategyId', '../invalid'],
   ]) assert.throws(() => updateSetting(settings, field, input), undefined, `${field}: ${input}`)
 })

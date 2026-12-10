@@ -309,8 +309,15 @@ the selected USDC pair and validates base-token precision (0 to 8). It rejects m
 invalid OHLC, crossed/stale order books, and discontinuous history. Timeout
 and quote age default to ten seconds; HTTP 429 gets at most two retries.
 Respect the [REST rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).
-`getClosedCandles(interval, count)` supports incremental updates; `getTopOfBook()`
-provides the current bid/ask.
+`getClosedCandles(interval, count)` supports incremental updates;
+`getTopOfBook()` returns the touch **and** the executable size on each side:
+the base size available within the protected price implied by `SLIPPAGE_BPS`,
+summed across book levels instead of only the first one. Sizing uses just the
+side the entry consumes, so a protected IOC order is never sized above what it
+could fill, and the opposite side can no longer cap the position. An entry
+whose notional falls below `MIN_ORDER_VALUE_USD` (default 10) is rejected with
+`order_below_minimum` before reaching the exchange; a side with no executable
+depth rejects with `insufficient_liquidity`.
 
 The controller fetches the selected market's current price, funding (for
 perpetuals), fees, and account balances when its configuration page is open.

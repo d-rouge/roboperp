@@ -41,6 +41,7 @@ export const CONFIG_SCHEMA = Joi.object({
   COOLDOWN_CANDLES: Joi.number().integer().min(0).max(20).default(2),
   FEE_BPS: Joi.number().min(0).max(100).default(4.5),
   SLIPPAGE_BPS: Joi.number().min(0).max(100).default(2),
+  MIN_ORDER_VALUE_USD: Joi.number().positive().max(1000).default(10),
 });
 
 export const CONFIG_OPTIONS: ConfigModuleOptions = {

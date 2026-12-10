@@ -23,5 +23,7 @@
 
 ## Learnings
 
+- The order-book quote exposes `bidSize`/`askSize` as the executable depth inside the `SLIPPAGE_BPS` protection band, summed across levels, not the touch. Sizing must use only the side the entry consumes and must reject notional below `MIN_ORDER_VALUE_USD` instead of letting the exchange reject it. Keep adapter tests for levels inside and outside the band.
+
 - Query Hyperliquid `userAbstraction` before interpreting account balances: `unifiedAccount` shares collateral between spot and perpetuals, with balances sourced from `spotClearinghouseState`. A zero perpetual `withdrawable` can coexist with usable unified USDC, so never present it as the unified available balance. Respect both holds and the exchange's per-token maintenance availability without double subtraction or counting shared funds twice; see the controller README for supported modes and failure handling.
 - MongoDB embedded-document equality is BSON key-order-sensitive; Mongoose can reorder a saved settings snapshot while casting a compare-and-set filter. Use the typed raw collection with the original snapshot for whole-settings guards, and validate the guard against real MongoDB as well as unit mocks. A false conflict must not be worked around by removing the concurrency guard or overwriting current user settings.

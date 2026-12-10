@@ -63,8 +63,8 @@ export class RiskService {
       || !Number.isFinite(price) || price <= 0 || !Number.isFinite(state.balance)
       || state.balance <= 0 || !Number.isFinite(quote.bid) || !Number.isFinite(quote.ask)
       || quote.bid <= 0 || quote.ask <= quote.bid
-      || !Number.isFinite(quote.bidSize) || quote.bidSize <= 0
-      || !Number.isFinite(quote.askSize) || quote.askSize <= 0) {
+      || !Number.isFinite(quote.bidSize) || quote.bidSize < 0
+      || !Number.isFinite(quote.askSize) || quote.askSize < 0) {
       throw new Error("Invalid prices, capital or ATR for paper sizing");
     }
     const stopExitPrice = stop * (long ? 1 - slippageRate : 1 + slippageRate);
@@ -75,13 +75,22 @@ export class RiskService {
     if (!Number.isSafeInteger(leverage) || leverage < 1 || leverage > 50) {
       throw new Error("Invalid perpetual leverage");
     }
+    const minOrderValue = this.config.get<number>("MIN_ORDER_VALUE_USD") ?? 10;
+    if (!Number.isFinite(minOrderValue) || minOrderValue <= 0) {
+      throw new Error("Invalid minimum order value");
+    }
     const maxByCash = state.balance * leverage / (price * (1 + feeRate));
     const maxByRisk = riskBudget / riskPerUnit;
+    // Only the side the entry consumes is executable for a protected IOC.
+    const depth = long ? quote.askSize : quote.bidSize;
     const scale = 10 ** szDecimals;
-    const quantity = Math.floor(Math.min(maxByCash, maxByRisk, quote.bidSize, quote.askSize)
+    const quantity = Math.floor(Math.min(maxByCash, maxByRisk, depth)
       * scale) / scale;
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      return { allowed: false, reason: "insufficient_capital" };
+      return { allowed: false, reason: depth <= 0 ? "insufficient_liquidity" : "order_below_minimum" };
+    }
+    if (!Number.isFinite(quantity * price) || quantity * price < minOrderValue) {
+      return { allowed: false, reason: "order_below_minimum" };
     }
     return {
       allowed: true,
