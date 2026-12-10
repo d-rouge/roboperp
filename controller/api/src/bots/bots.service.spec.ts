@@ -372,6 +372,28 @@ describe('BotsService settings', () => {
     await service.onModuleDestroy();
   });
 
+  it('starts a paper strategy without requiring an API agent', async () => {
+    const bot = {
+      settings: { ...settings, execution: { ...settings.execution, mode: 'paper' } },
+      strategyEnabled: false, network: 'testnet' as const, apiWallet: null,
+      lastSeenAt: new Date(), startedAt: new Date(),
+    };
+    const bots = {
+      findOne: vi.fn(async (_filter: unknown, _options?: unknown) => bot),
+      findOneAndUpdate: vi.fn(async (_filter: unknown, _update: unknown, _options?: unknown) => bot),
+    };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
+      return Object.assign(new Db(this, 'samplebot'), { collection: () => bots });
+    });
+    const service = new BotsService(marketAccount);
+    const result = await service.setStrategyEnabled('sampleBot', true);
+    expect(result).not.toBeNull();
+    expect(bots.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    const filter = bots.findOneAndUpdate.mock.calls[0][0] as Record<string, unknown>;
+    expect(filter).not.toHaveProperty('apiWallet.status');
+    await service.onModuleDestroy();
+  });
+
   it('switches only a stopped bot with no open position and persists spot fees atomically', async () => {
     const bot = {
       settings, strategyEnabled: false, network: 'testnet' as const,

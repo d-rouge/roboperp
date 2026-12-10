@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ExpressAdapter, type NestExpressApplication } from '@nestjs/platform-express';
 import type { Server } from 'node:http';
 import request from 'supertest';
 import { AppModule } from './../src/app.module.js';
@@ -39,7 +39,7 @@ describe('Controller authentication (e2e)', () => {
       .overrideProvider(BotsService)
       .useValue({ list: async () => [] })
       .compile();
-    app = moduleFixture.createNestApplication<NestExpressApplication>();
+    app = moduleFixture.createNestApplication<NestExpressApplication>(new ExpressAdapter(), { bodyParser: false });
     configureHttp(app);
     await app.init();
   });
@@ -57,6 +57,18 @@ describe('Controller authentication (e2e)', () => {
     await request(app.getHttpServer()).get('/api/health').expect(200).expect({ status: 'ok' });
     await request(app.getHttpServer()).get('/api/bots').expect(401);
     await request(app.getHttpServer()).post('/api/bots/sampleBot/strategy/start').expect(401);
+  });
+
+  it('answers a malformed JSON payload with a generic message', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/auth/login')
+      .set('content-type', 'application/json')
+      .send('{"username":')
+      .expect(400);
+    expect(response.body).toEqual({
+      statusCode: 400, message: 'Invalid request body', error: 'Bad Request',
+    });
+    expect(JSON.stringify(response.body)).not.toMatch(/JSON input|Unexpected token|Unexpected end/);
   });
 
   it('validates the login payload before checking credentials', async () => {
@@ -112,7 +124,7 @@ describe.runIf(webBuilt)('Controller dashboard hosting (e2e)', () => {
       .overrideProvider(BotsService)
       .useValue({ list: async () => [] })
       .compile();
-    app = moduleFixture.createNestApplication<NestExpressApplication>();
+    app = moduleFixture.createNestApplication<NestExpressApplication>(new ExpressAdapter(), { bodyParser: false });
     configureHttp(app);
     await app.init();
   });

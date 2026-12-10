@@ -4,7 +4,7 @@ import { AppModule } from './app.module.js';
 import { configureHttp } from './http-setup.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   configureHttp(app);
   const port = Number(process.env.PORT ?? 3100);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {

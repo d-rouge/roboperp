@@ -132,6 +132,24 @@ describe('AuthService', () => {
     });
   });
 
+  it('throttles an address that rotates user names', async () => {
+    await withLoginRequired(async () => {
+      mockDatabase(null);
+      const service = new AuthService();
+      const address = '203.0.113.9';
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        await expect(service.login(`probe${attempt}`, 'wrong', { ip: address }))
+          .rejects.toBeInstanceOf(UnauthorizedException);
+      }
+      await expect(service.login('probe99', 'wrong', { ip: address }))
+        .rejects.toSatisfy((error: unknown) => error instanceof HttpException && error.getStatus() === 429);
+      // Another address keeps its own budget.
+      await expect(service.login('probe99', 'wrong', { ip: '198.51.100.7' }))
+        .rejects.toBeInstanceOf(UnauthorizedException);
+      await service.onModuleDestroy();
+    });
+  }, 30_000);
+
   it('drops expired sessions and disabled accounts', async () => {
     await withLoginRequired(async () => {
       const stored = await hashPassword(PASSWORD);

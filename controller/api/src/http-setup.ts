@@ -7,12 +7,39 @@ import type { NextFunction, Request, Response } from 'express';
 export const WEB_DIST = join(import.meta.dirname, '..', '..', 'web', 'dist');
 
 /**
- * Applies the transport-level hardening and serves the compiled dashboard from
- * the API process, so the browser talks to a single origin. Must run before
+ * Parses JSON bodies and answers a malformed payload with a generic 400. The
+ * body parser runs outside Nest's exception layer, so this middleware owns its
+ * error instead of letting the parser's message reach the client.
+ *
+ * The application must be created with `{ bodyParser: false }` and this function
+ * called before `app.init()`/`app.listen()`.
+ */
+function configureBodyParsing(app: NestExpressApplication): void {
+  app.useBodyParser('json', { limit: '100kb' });
+  app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+    if (!isBodyParseError(error)) {
+      next(error);
+      return;
+    }
+    response.status(400).json({ statusCode: 400, message: 'Invalid request body', error: 'Bad Request' });
+  });
+}
+
+function isBodyParseError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { type?: unknown; status?: unknown; statusCode?: unknown };
+  if (candidate.type === 'entity.parse.failed') return true;
+  return error instanceof SyntaxError && (candidate.status === 400 || candidate.statusCode === 400);
+}
+
+/**
+ * Applies the transport-level hardening, body parsing and the compiled
+ * dashboard, so the browser talks to a single origin. Must run before
  * `app.init()`/`app.listen()` so the handlers precede the router.
  */
 export function configureHttp(app: NestExpressApplication): void {
   app.disable('x-powered-by');
+  configureBodyParsing(app);
   // Authenticated answers must never be stored by a proxy or the browser.
   app.use('/api', (_request: Request, response: Response, next: NextFunction) => {
     response.setHeader('Cache-Control', 'no-store');

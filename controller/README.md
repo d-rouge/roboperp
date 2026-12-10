@@ -319,6 +319,13 @@ and the reason (`unknown user`, `password mismatch`, `disabled account`,
 `throttled`). The submitted password is never logged. Cross-origin rejections
 and invalid `Origin` headers are logged as warnings too.
 
+Failures are limited over a fifteen-minute window twice: ten per account and
+address pair, and twenty per address. The second limit stops an attacker from
+rotating user names to keep guessing. A successful sign-in clears both counters,
+and the counters live in memory, so a restart resets them. Malformed JSON bodies
+answer with a generic `Invalid request body` instead of the parser's own message,
+and payloads above 100 kB are rejected with `413`.
+
 Only `GET /api/health` and the `/api/auth/*` routes are reachable without a
 session. Unsafe requests from a different `Origin` are rejected, and the
 dashboard and the API share one origin so the cookie never crosses a host

@@ -9,6 +9,9 @@ import { createSessionToken, hashSessionToken } from './session.js';
 import type { AuthRequestContext, AuthenticatedUser, IssuedSession } from './auth.types.js';
 
 const MAX_FAILED_ATTEMPTS = 10;
+// A single address may rotate user names, so the account limit alone is not
+// enough to stop password guessing.
+const MAX_FAILED_ATTEMPTS_PER_ADDRESS = 20;
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const MAX_TRACKED_ATTEMPTS = 2_000;
 
@@ -23,6 +26,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   private readonly repository = new AuthRepository();
   private readonly settings: AuthSettings = readAuthSettings();
   private readonly failures = new Map<string, FailureWindow>();
+  private readonly addressFailures = new Map<string, FailureWindow>();
 
   get loginRequired(): boolean {
     return this.settings.enabled;
@@ -87,19 +91,23 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     if (account === undefined || password.length === 0 || password.length > 1024) {
       throw new UnauthorizedException('Invalid username or password');
     }
-    const attemptKey = `${context.ip ?? 'unknown'}|${account}`;
-    this.assertNotThrottled(attemptKey);
+    const address = context.ip ?? 'unknown';
+    const attemptKey = `${address}|${account}`;
+    this.assertNotThrottled(this.failures, attemptKey, MAX_FAILED_ATTEMPTS, `"${account}" from ${address}`);
+    this.assertNotThrottled(this.addressFailures, address, MAX_FAILED_ATTEMPTS_PER_ADDRESS, `address ${address}`);
     const user = await this.repository.users().findOne({ _id: account });
     const stored = user ? { salt: user.passwordSalt, hash: user.passwordHash } : await dummyPassword();
     const matches = await verifyPassword(password, stored);
     if (!user || user.disabled === true || !matches) {
-      this.recordFailure(attemptKey);
+      this.recordFailure(this.failures, attemptKey);
+      this.recordFailure(this.addressFailures, address);
       const reason = !user ? 'unknown user' : user.disabled === true ? 'disabled account' : 'password mismatch';
-      this.logger.warn(`Sign-in failed for "${account}" from ${context.ip ?? 'unknown'}: ${reason}`);
+      this.logger.warn(`Sign-in failed for "${account}" from ${address}: ${reason}`);
       throw new UnauthorizedException('Invalid username or password');
     }
     this.failures.delete(attemptKey);
-    this.logger.log(`Sign-in succeeded for "${account}" from ${context.ip ?? 'unknown'}`);
+    this.addressFailures.delete(address);
+    this.logger.log(`Sign-in succeeded for "${account}" from ${address}`);
     const token = createSessionToken();
     const expiresAt = new Date(Date.now() + this.settings.sessionTtlMs);
     await this.repository.sessions().insertOne({
@@ -131,37 +139,42 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     await this.repository.sessions().deleteOne({ _id: hashSessionToken(token) });
   }
 
-  private assertNotThrottled(key: string): void {
-    const window = this.failures.get(key);
+  private assertNotThrottled(
+    store: Map<string, FailureWindow>,
+    key: string,
+    limit: number,
+    label: string,
+  ): void {
+    const window = store.get(key);
     if (!window) return;
     if (window.resetAt <= Date.now()) {
-      this.failures.delete(key);
+      store.delete(key);
       return;
     }
-    if (window.count < MAX_FAILED_ATTEMPTS) return;
+    if (window.count < limit) return;
     const retryAfterSeconds = Math.max(1, Math.ceil((window.resetAt - Date.now()) / 1000));
-    this.logger.warn(`Sign-in throttled for ${key} for another ${retryAfterSeconds}s`);
+    this.logger.warn(`Sign-in throttled for ${label} for another ${retryAfterSeconds}s`);
     throw new HttpException(
       { statusCode: HttpStatus.TOO_MANY_REQUESTS, message: 'Too many failed sign-in attempts; retry later', retryAfterSeconds },
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }
 
-  private recordFailure(key: string): void {
-    if (this.failures.size >= MAX_TRACKED_ATTEMPTS) this.pruneFailures();
-    const current = this.failures.get(key);
+  private recordFailure(store: Map<string, FailureWindow>, key: string): void {
+    if (store.size >= MAX_TRACKED_ATTEMPTS) prune(store);
+    const current = store.get(key);
     if (!current || current.resetAt <= Date.now()) {
-      this.failures.set(key, { count: 1, resetAt: Date.now() + ATTEMPT_WINDOW_MS });
+      store.set(key, { count: 1, resetAt: Date.now() + ATTEMPT_WINDOW_MS });
       return;
     }
     current.count += 1;
   }
+}
 
-  private pruneFailures(): void {
-    const now = Date.now();
-    for (const [key, window] of this.failures) {
-      if (window.resetAt <= now) this.failures.delete(key);
-    }
+function prune(store: Map<string, FailureWindow>): void {
+  const now = Date.now();
+  for (const [key, window] of store) {
+    if (window.resetAt <= now) store.delete(key);
   }
 }
 

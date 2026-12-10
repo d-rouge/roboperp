@@ -286,6 +286,7 @@ export class BotsService implements OnModuleDestroy {
   async setStrategyEnabled(name: string, enabled: boolean): Promise<BotSummary | null> {
     const collection = this.repository.bots();
     let strategyFilter = {};
+    let paperMode = false;
     if (enabled) {
       const current = await collection.findOne(
         { _id: name }, { projection: { allocationPendingRestart: 1, settings: 1,
@@ -297,8 +298,8 @@ export class BotsService implements OnModuleDestroy {
       if (current?.settings?.operationContext === 'spot') {
         throw new ConflictException('Spot order execution is not implemented yet');
       }
-      if ((current?.settings?.execution?.mode ?? 'exchange') !== 'paper'
-        && (!current?.apiWallet || current.apiWallet.status !== 'configured')) {
+      paperMode = (current?.settings?.execution?.mode ?? 'exchange') === 'paper';
+      if (!paperMode && (!current?.apiWallet || current.apiWallet.status !== 'configured')) {
         throw new ConflictException('A configured Hyperliquid API agent is required to start the strategy');
       }
       if (!current || !isOnline(current.lastSeenAt)) {
@@ -320,9 +321,13 @@ export class BotsService implements OnModuleDestroy {
     }
     const bot = await collection
       .findOneAndUpdate(
-        { _id: name, ...(enabled ? { allocationPendingRestart: { $ne: true }, 'settings.operationContext': { $ne: 'spot' },
-          'apiWallet.status': 'configured',
-          ...strategyFilter } : {}) },
+        { _id: name, ...(enabled ? {
+          allocationPendingRestart: { $ne: true },
+          'settings.operationContext': { $ne: 'spot' },
+          // Paper mode never signs, so it must not require an API agent.
+          ...(paperMode ? {} : { 'apiWallet.status': 'configured' }),
+          ...strategyFilter,
+        } : {}) },
         { $set: { strategyEnabled: enabled } },
         {
           returnDocument: 'after',
