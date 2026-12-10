@@ -21,7 +21,7 @@ const settings: BotSettings = {
   paperCapitalUsd: 1000, leverage: 1, marketMonitorEnabled: false, marketMonitorIntervalMs: 10000,
   strategy: { trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 },
   risk: { riskPerTrade: 0.0025, maxDailyLoss: 0.01, maxDailyTrades: 4, cooldownCandles: 2 },
-  execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
+  execution: { mode: 'exchange', stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
 };
 const update = {
   strategyId: definition.id, descriptorHash: hash,

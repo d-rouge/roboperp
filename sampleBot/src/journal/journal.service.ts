@@ -4,6 +4,14 @@ import { mongo, type Model, type Types } from "mongoose";
 import { pageDocuments, type Page } from "../observability/pagination.js";
 import { PAPER_EVENT_MODEL } from "./journal.schema.js";
 import type { JournalEvent } from "./journal.types.js";
+import type { ExecutionMode } from "../execution/execution-venue.js";
+
+// Events written before execution modes existed belong to the exchange broker.
+function modeFilter(mode: ExecutionMode) {
+  return mode === "exchange"
+    ? { $or: [{ mode: "exchange" as const }, { mode: { $exists: false } }] }
+    : { mode };
+}
 
 @Injectable()
 export class JournalService {
@@ -11,8 +19,10 @@ export class JournalService {
     @InjectModel(PAPER_EVENT_MODEL) private readonly model: Model<JournalEvent>,
   ) {}
 
-  async list(botName: string, network: "mainnet" | "testnet"): Promise<JournalEvent[]> {
-    return this.model.find({ botName, network })
+  async list(
+    botName: string, network: "mainnet" | "testnet", mode: ExecutionMode = "exchange",
+  ): Promise<JournalEvent[]> {
+    return this.model.find({ botName, network, ...modeFilter(mode) })
       .sort({ timestamp: 1, _id: 1 }).lean<JournalEvent[]>().exec();
   }
 
@@ -23,6 +33,7 @@ export class JournalService {
     tradeId?: string,
     botName?: string,
     network?: "mainnet" | "testnet",
+    mode?: ExecutionMode,
   ): Promise<Page<JournalEvent & { _id: Types.ObjectId }>> {
     const documents = await this.model
       .find({
@@ -31,6 +42,7 @@ export class JournalService {
         ...(tradeId ? { tradeId } : {}),
         ...(botName ? { botName } : {}),
         ...(network ? { network } : {}),
+        ...(mode ? modeFilter(mode) : {}),
       })
       .sort({ _id: -1 })
       .limit(limit + 1)

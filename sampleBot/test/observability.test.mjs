@@ -26,6 +26,7 @@ function service(connection = { readyState: 1 }) {
     { page: async () => ({ items: [], nextCursor: null }) },
     { getOrThrow: (key) => ({
       MARKET: "BTC", HYPERLIQUID_NETWORK: "testnet", BOT_NAME: "sampleBot",
+      EXECUTION_MODE: "exchange",
     })[key] },
     { isStrategyEnabled: async () => false },
   );

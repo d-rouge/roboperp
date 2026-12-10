@@ -1,5 +1,7 @@
 # Project context
 
+- `sampleBot/src/execution/` is the broker boundary: `ExecutionVenue` is the only interface the strategy, risk, and journal code consume. `PaperVenue` simulates fills from real market data (no signing, no orders); `HyperliquidExecutionAdapter` sends protected IOC orders and native stop/target triggers. `settings.execution.mode` (seed: `EXECUTION_MODE`, default `paper`) selects one at startup, journal events carry `mode`, and the unique indexes include it, so paper and exchange ledgers never mix.
+
 - `sampleBot/` is a NestJS bot that defaults to BTC perpetual context for new registrations. An existing bot without a saved operation context retains perpetual; the EMA/ATR strategy can only run in perpetual context. Spot context is read-only. The configured `HYPERLIQUID_NETWORK` selects both the Info API and the order endpoint (testnet or mainnet). Play requires a configured API-agent key and sends protected IOC orders plus exchange-native stop/target orders; the bot starts paused. Private keys remain process-local. Perpetual leverage is applied with `isCross: false`; margin mode is not a user setting.
 - `controller/api/` is a NestJS API, and `controller/web/` is a React/Vite dashboard. Both the bot and the controller use the same MongoDB `bots` collection. The bot registers its name, code-defined description, settings snapshot, and heartbeat on startup. The controller reads those records for the bot cards and detail pages and can start or stop each bot's exchange strategy.
 - Each bot owns its description in its own source code. For the example bot, edit `sampleBot/src/bots/bot-description.ts`. Keep the description accurate to its actual market, venue, network, data source, strategy, and execution mode. The card uses the concise summary and key facts; the configuration page focuses on current operating context and settings rather than repeating the full description. Restart the bot after changing its description to refresh the MongoDB snapshot.
@@ -22,6 +24,8 @@
 - The controller API accepts an optional shared token in `CONTROLLER_API_TOKEN`; when it is set, requests need the `x-controller-token` header and the Vite dev proxy adds it. Never expose the token to the browser bundle.
 
 ## Learnings
+
+- The paper broker derives its position from the execution journal, so the service checks the simulated position before the OPEN event exists. `PaperVenue` keeps a pending entry for that window; keep that in mind when adding venues that do not expose the position immediately. Protected fills are evaluated against closed candles with a stop-first rule.
 
 - The order-book quote exposes `bidSize`/`askSize` as the executable depth inside the `SLIPPAGE_BPS` protection band, summed across levels, not the touch. Sizing must use only the side the entry consumes and must reject notional below `MIN_ORDER_VALUE_USD` instead of letting the exchange reject it. Keep adapter tests for levels inside and outside the band.
 

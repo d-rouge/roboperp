@@ -53,6 +53,7 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
         cooldownCandles: this.config.getOrThrow<number>("COOLDOWN_CANDLES"),
       },
       execution: {
+        mode: this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"),
         stopAtrMultiplier: this.config.getOrThrow<number>("STOP_ATR_MULTIPLIER"),
         targetRMultiplier: this.config.getOrThrow<number>("TARGET_R_MULTIPLIER"),
         feeBps: this.config.getOrThrow<number>("FEE_BPS"),
@@ -75,10 +76,15 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
         strategyId, operationContext },
       metadata.descriptorHash!, true,
     );
+    if (!settings.execution.mode) {
+      // Records saved before execution modes existed were traded on the exchange.
+      settings.execution.mode = this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE");
+    }
     validateMarketIdentifier(settings.market);
     this.config.set("OPERATION_CONTEXT", operationContext);
     if (existing?.settings) {
       this.config.set("MARKET", settings.market);
+      this.config.set("EXECUTION_MODE", settings.execution.mode ?? "exchange");
       this.config.set("PAPER_CAPITAL_USD", settings.paperCapitalUsd);
       this.config.set("PERPETUAL_LEVERAGE", settings.leverage);
       this.config.set("MARKET_MONITOR_ENABLED", settings.marketMonitorEnabled);
@@ -144,12 +150,13 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
       );
     } else if (existing?.settings && (effectiveSettings.execution.feeBps !== savedSettings.execution.feeBps ||
       !savedSettings.operationContext || !savedSettings.strategyId || !savedSettings.strategyParameters ||
-      _legacyMarginMode !== undefined)) {
+      !savedSettings.execution?.mode || _legacyMarginMode !== undefined)) {
       const changedSettings: Record<string, unknown> = {};
       if (effectiveSettings.execution.feeBps !== settings.execution.feeBps) {
         changedSettings["settings.execution.feeBps"] = effectiveSettings.execution.feeBps;
       }
       if (!savedSettings.operationContext) changedSettings["settings.operationContext"] = operationContext;
+      if (!savedSettings.execution?.mode) changedSettings["settings.execution.mode"] = settings.execution.mode;
       if (!savedSettings.strategyId) changedSettings["settings.strategyId"] = strategyId;
       if (!savedSettings.leverage) changedSettings["settings.leverage"] = settings.leverage;
       if (!savedSettings.strategyParameters) {
@@ -172,7 +179,7 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
           displayName: this.config.getOrThrow<string>("BOT_DISPLAY_NAME"),
           description: botDescription(network, operationContext, settings.market),
           availableStrategies: this.strategies.availableStrategies,
-          capabilities: strategyCapabilities(null),
+          capabilities: strategyCapabilities(null, this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE")),
           activeStrategyConfiguration: {
             strategyId, parameters: settings.strategyParameters,
             descriptorHash: metadata.descriptorHash,
@@ -219,7 +226,10 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
       return "settings_pending_restart";
     }
     if (settings.operationContext === "spot") return "spot_execution_not_implemented";
-    if (!bot.apiWallet || bot.apiWallet.status !== "configured") return "execution_agent_unavailable";
+    if (bot.settings.execution?.mode !== "paper"
+      && (!bot.apiWallet || bot.apiWallet.status !== "configured")) {
+      return "execution_agent_unavailable";
+    }
     if (this.strategies.compatibilityBlockReason) return this.strategies.compatibilityBlockReason;
     if (requireEnabled && bot.strategyEnabled !== true) return "strategy_stopped";
     return null;

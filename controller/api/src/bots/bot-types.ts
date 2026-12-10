@@ -83,6 +83,7 @@ export interface BotSettings {
     cooldownCandles: number;
   };
   execution: {
+    mode: 'paper' | 'exchange';
     stopAtrMultiplier: number;
     targetRMultiplier: number;
     feeBps: number;

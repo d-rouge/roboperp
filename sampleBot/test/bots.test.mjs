@@ -57,6 +57,7 @@ const configValues = {
     TARGET_R_MULTIPLIER: 1.5,
     FEE_BPS: 4.5,
     SLIPPAGE_BPS: 2,
+    EXECUTION_MODE: "exchange",
 };
 
 test("registers a new bot in perpetual context by default", async () => {
@@ -116,7 +117,7 @@ test("registers a new bot in perpetual context by default", async () => {
     strategy: { trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 },
     ...canonicalFields({ trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 }),
     risk: { riskPerTrade: 0.0025, maxDailyLoss: 0.01, maxDailyTrades: 4, cooldownCandles: 2 },
-    execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
+    execution: { mode: "exchange", stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
   });
   assert.deepEqual(calls[0][2], { upsert: true });
   await service.onModuleDestroy();
@@ -158,7 +159,7 @@ test("loads persisted settings and refreshes exchange fees on restart", async (t
     marketMonitorIntervalMs: 20_000,
     strategy: { trendFastEma: 12, trendSlowEma: 36, signalEma: 15, atrPeriod: 18 },
     risk: { riskPerTrade: 0.005, maxDailyLoss: 0.02, maxDailyTrades: 3, cooldownCandles: 1 },
-    execution: { stopAtrMultiplier: 2, targetRMultiplier: 3, feeBps: 5, slippageBps: 1 },
+    execution: { mode: "exchange", stopAtrMultiplier: 2, targetRMultiplier: 3, feeBps: 5, slippageBps: 1 },
   };
   const calls = [];
   const overrides = {};
@@ -177,6 +178,7 @@ test("loads persisted settings and refreshes exchange fees on restart", async (t
       SIGNAL_EMA: 20, ATR_PERIOD: 14, RISK_PER_TRADE: 0.0025, MAX_DAILY_LOSS: 0.01,
       MAX_DAILY_TRADES: 4, COOLDOWN_CANDLES: 2, STOP_ATR_MULTIPLIER: 1.2,
       TARGET_R_MULTIPLIER: 1.5, FEE_BPS: 4.5, SLIPPAGE_BPS: 2,
+      EXECUTION_MODE: "exchange",
   };
   const config = {
     getOrThrow: (key) => key === "BOT_NAME" ? "trendBot" : values[key],
@@ -288,7 +290,7 @@ test("loads spot fees and keeps the perpetual market monitor disabled in spot co
     marketMonitorEnabled: true, marketMonitorIntervalMs: 10000,
     strategy: { trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 },
     risk: { riskPerTrade: 0.0025, maxDailyLoss: 0.01, maxDailyTrades: 4, cooldownCandles: 2 },
-    execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
+    execution: { mode: "exchange", stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
   };
   const writes = [];
   const bots = {
@@ -332,7 +334,7 @@ test("preserves saved strategy and settings while resetting pause on restart", a
     paperCapitalUsd: 15_000, leverage: 1, marketMonitorEnabled: false, marketMonitorIntervalMs: 10_000,
     strategy: { trendFastEma: 12, trendSlowEma: 36, signalEma: 15, atrPeriod: 18 },
     risk: { riskPerTrade: 0.005, maxDailyLoss: 0.02, maxDailyTrades: 3, cooldownCandles: 1 },
-    execution: { stopAtrMultiplier: 2, targetRMultiplier: 3, feeBps: 5, slippageBps: 1 },
+    execution: { mode: "exchange", stopAtrMultiplier: 2, targetRMultiplier: 3, feeBps: 5, slippageBps: 1 },
   };
   const writes = [];
   const bots = {

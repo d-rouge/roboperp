@@ -42,6 +42,12 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
         previousSignalEma: 100, atr: 2,
       },
     };
+    const noSignal = {
+      trendCloseTime: candle.closeTime, signalCloseTime: candle.closeTime + 300_000,
+      trendFastEma: 101.5, trendSlowEma: 99.25,
+      signalEma: 100.5, previousSignalEma: 100.25, atr: 1.75,
+      trendDirection: "LONG", reason: "no_pullback", signal: null,
+    };
     const timestamp = candle.closeTime + 1000;
     assert.equal((await paper.open(signal, {
       timestamp, bid: 100, ask: 101, bidSize: 50, askSize: 50,
@@ -52,8 +58,8 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
     }, closeTime);
     assert.equal(closed.executed, true);
 
-    await decisions.recordNoSignal("BTC", candle.openTime + 300_000);
-    await decisions.recordNoSignal("BTC", candle.openTime + 300_000);
+    await decisions.recordNoSignal("BTC", candle.openTime + 300_000, noSignal);
+    await decisions.recordNoSignal("BTC", candle.openTime + 300_000, noSignal);
     await decisions.recordRejected(signal, timestamp, "daily_trade_limit");
     await decisions.recordRejected(signal, timestamp, "daily_trade_limit");
     await decisions.recordRejected(signal, timestamp + 1, "cooldown");
@@ -88,6 +94,17 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
     )).body;
     assert.notEqual(decisionFirst.items[0].decisionId, decisionNext.items[0].decisionId);
     assert.equal((await get("/signals/decisions")).body.items.length, 3);
+    const allDecisions = (await get("/signals/decisions")).body.items;
+    const storedNoSignal = allDecisions.find((item) => item.kind === "NO_SIGNAL");
+    assert.equal(storedNoSignal.reason, "no_signal");
+    assert.deepEqual(storedNoSignal.analysis, {
+      reason: "no_pullback", trendDirection: "LONG",
+      trendCloseTime: noSignal.trendCloseTime, signalCloseTime: noSignal.signalCloseTime,
+      trendFastEma: 101.5, trendSlowEma: 99.25,
+      signalEma: 100.5, previousSignalEma: 100.25, atr: 1.75,
+    });
+    assert.ok(allDecisions.filter((item) => item.kind === "REJECTED")
+      .every((item) => item.analysis === null));
     const rejected = (await get("/signals/rejected")).body;
     assert.equal(rejected.items.length, 2);
     assert.ok(rejected.items.every((item) => item.kind === "REJECTED"));

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JournalService } from "../journal/journal.service.js";
 import type { JournalEvent } from "../journal/journal.types.js";
@@ -8,8 +8,11 @@ import type { EntryPlan, OpenPosition, PaperState } from "../risk/risk.types.js"
 import type { StrategySignal } from "../strategy/strategy.types.js";
 import { BotsService } from "../bots/bots.service.js";
 import {
-  clientOrderId, ExchangeFillUnavailableError, HyperliquidExecutionAdapter,
+  clientOrderId, ExchangeFillUnavailableError,
 } from "./hyperliquid-execution.adapter.js";
+import {
+  EXECUTION_VENUE, type ExecutionMode, type ExecutionVenue,
+} from "../execution/execution-venue.js";
 
 export type PaperResult =
   | { executed: true; event: JournalEvent }
@@ -25,7 +28,7 @@ export class PaperExecutionService {
     private readonly risk: RiskService,
     private readonly config: ConfigService,
     private readonly bots: BotsService,
-    private readonly exchange: HyperliquidExecutionAdapter,
+    @Inject(EXECUTION_VENUE) private readonly exchange: ExecutionVenue,
   ) {}
 
   async readSimulationSnapshot() {
@@ -54,7 +57,7 @@ export class PaperExecutionService {
       if (blocked) return { executed: false, reason: blocked };
       const existingSize = await this.exchange.positionSize(signal.market);
       if (existingSize !== 0) return { executed: false, reason: "exchange_position_already_open" };
-      const sizeDecimals = await this.exchange.setLeverage(
+      const sizeDecimals = await this.exchange.prepareMarket(
         signal.market, this.config.getOrThrow<number>("PERPETUAL_LEVERAGE"),
       );
       const executableQuote = { ...quote, szDecimals: sizeDecimals };
@@ -156,7 +159,7 @@ export class PaperExecutionService {
         this.logger.error(`Protective orders failed for ${signal.id}; emergency close was recorded`);
         return { executed: false, reason: "protective_orders_failed_emergency_close" };
       }
-      let fill: Awaited<ReturnType<HyperliquidExecutionAdapter["orderFills"]>>;
+      let fill: Awaited<ReturnType<ExecutionVenue["orderFills"]>>;
       try {
         fill = await this.readOrderFills(
           exchangeOrder.orderId, exchangeOrder.clientOrderId, plan.timestamp - 60_000,
@@ -270,10 +273,15 @@ export class PaperExecutionService {
     });
   }
 
+  private mode(): ExecutionMode {
+    return this.config.getOrThrow<ExecutionMode>("EXECUTION_MODE");
+  }
+
   async replay(): Promise<PaperState> {
     const events = await this.journal.list(
       this.config.getOrThrow<string>("BOT_NAME"),
       this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      this.mode(),
     );
     const state: PaperState = {
       balance: this.config.getOrThrow<number>("PAPER_CAPITAL_USD"),
@@ -356,13 +364,14 @@ export class PaperExecutionService {
     signal: StrategySignal,
     quote: MarketQuote,
     plan: EntryPlan,
-    fill: Awaited<ReturnType<HyperliquidExecutionAdapter["orderFills"]>>,
+    fill: Awaited<ReturnType<ExecutionVenue["orderFills"]>>,
     position: OpenPosition,
     balance: number,
   ): JournalEvent {
     return {
       botName: this.config.getOrThrow<string>("BOT_NAME"),
       network: this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      mode: this.mode(),
       eventId: `${signal.id}:OPEN`,
       tradeId: signal.id,
       type: "OPEN",
@@ -470,6 +479,7 @@ export class PaperExecutionService {
     return {
       botName: this.config.getOrThrow<string>("BOT_NAME"),
       network: this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      mode: this.mode(),
       eventId: `${position.tradeId}:CLOSE`,
       tradeId: position.tradeId,
       type: "CLOSE",

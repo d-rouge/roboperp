@@ -31,6 +31,11 @@ export function settingsFor(settings: BotSettings | null | undefined): BotSettin
     operationContext: settings.operationContext ?? 'perpetual',
     strategyId: settings.strategyId ?? DEFAULT_STRATEGY_ID,
     leverage: settings.leverage ?? 1,
+    execution: {
+      ...settings.execution,
+      // Records saved before execution modes existed were traded on the exchange.
+      mode: settings.execution?.mode ?? 'exchange',
+    },
   };
 }
 

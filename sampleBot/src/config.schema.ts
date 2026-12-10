@@ -42,6 +42,7 @@ export const CONFIG_SCHEMA = Joi.object({
   FEE_BPS: Joi.number().min(0).max(100).default(4.5),
   SLIPPAGE_BPS: Joi.number().min(0).max(100).default(2),
   MIN_ORDER_VALUE_USD: Joi.number().positive().max(1000).default(10),
+  EXECUTION_MODE: Joi.string().valid("paper", "exchange").default("paper"),
 });
 
 export const CONFIG_OPTIONS: ConfigModuleOptions = {

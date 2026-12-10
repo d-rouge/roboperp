@@ -29,11 +29,21 @@ export class BotsRepository {
     return this.database().collection<ExecutionEventDocument>('execution_events');
   }
 
-  async hasOpenExecution(botName: string, network: 'mainnet' | 'testnet'): Promise<boolean> {
+  async hasOpenExecution(
+    botName: string,
+    network: 'mainnet' | 'testnet',
+    mode: 'paper' | 'exchange',
+  ): Promise<boolean> {
     const latest = await this.database()
       .collection<{ type: 'OPEN' | 'CLOSE' }>('execution_events')
       .findOne(
-        { botName, network },
+        {
+          botName,
+          network,
+          ...(mode === 'exchange'
+            ? { $or: [{ mode: 'exchange' }, { mode: { $exists: false } }] }
+            : { mode }),
+        },
         { sort: { timestamp: -1, _id: -1 }, projection: { _id: 0, type: 1 } },
       );
     return latest?.type === 'OPEN';

@@ -196,7 +196,7 @@ test("status reports the selected network and exchange execution mode", async ()
     }) },
     {},
     {},
-    config({ MARKET: "BTC", HYPERLIQUID_NETWORK: "testnet" }),
+    config({ MARKET: "BTC", HYPERLIQUID_NETWORK: "testnet", EXECUTION_MODE: "exchange" }),
     { isStrategyEnabled: async () => false },
   );
   const status = await service.status();

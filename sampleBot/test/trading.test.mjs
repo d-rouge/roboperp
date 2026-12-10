@@ -19,7 +19,7 @@ const settings = {
   TREND_FAST_EMA: 20, TREND_SLOW_EMA: 50, SIGNAL_EMA: 20, ATR_PERIOD: 14,
   STOP_ATR_MULTIPLIER: 1.2, TARGET_R_MULTIPLIER: 1.5,
   RISK_PER_TRADE: 0.0025, MAX_DAILY_LOSS: 0.01, MAX_DAILY_TRADES: 4,
-  COOLDOWN_CANDLES: 2, FEE_BPS: 4.5, SLIPPAGE_BPS: 2,
+  COOLDOWN_CANDLES: 2, FEE_BPS: 4.5, SLIPPAGE_BPS: 2, EXECUTION_MODE: "exchange",
   MARKET_QUOTE_MAX_AGE_MS: 10_000, MIN_ORDER_VALUE_USD: 10,
 };
 const config = { getOrThrow: (key) => settings[key], get: (key) => settings[key] };
@@ -76,6 +76,17 @@ function state(overrides = {}) {
   };
 }
 
+function analysis(reason = "no_pullback", candidate = null) {
+  return {
+    trendCloseTime: now, signalCloseTime: now,
+    trendFastEma: 110, trendSlowEma: 105,
+    signalEma: 100, previousSignalEma: 100, atr: 2,
+    trendDirection: reason === "no_trend" ? null : "LONG",
+    reason,
+    signal: candidate,
+  };
+}
+
 function fakeJournal() {
   const events = [];
   return {
@@ -98,7 +109,7 @@ function fakeExchange(feeRate = () => settings.FEE_BPS) {
   const orders = new Map();
   const exits = [];
   return {
-    async setLeverage(market) { return market === "SOL" ? 2 : 5; },
+    async prepareMarket(market) { return market === "SOL" ? 2 : 5; },
     async availableUsd() { return 10_000; },
     async positionSize() { return positionSize; },
     async executeIoc(market, direction, quote, quantity, reduceOnly, orderClientId) {
@@ -453,6 +464,7 @@ test("rejects stale quotes before exchange position reconciliation", async () =>
 test("manual steps skip quotes without a signal and prioritize exits", async () => {
   const calls = [];
   const latest = signal().candle;
+  const evaluated = analysis();
   const market = {
     async loadInitialCandles() {
       calls.push("candles");
@@ -463,23 +475,30 @@ test("manual steps skip quotes without a signal and prioritize exits", async () 
       return quote();
     },
   };
-  const strategy = { evaluate: () => null };
+  const strategy = {
+    analyze() { calls.push("analyze"); return evaluated; },
+    evaluate() { throw new Error("signal evaluation must not duplicate the analysis pass"); },
+  };
   const execution = {
     async replay() { return state(); },
     async open() { calls.push("open"); return { executed: true }; },
     async close() { calls.push("close"); return { executed: false, reason: "no_exit_signal" }; },
   };
   const decisions = {
-    async recordNoSignal(market, time) { calls.push(["no_signal", market, time]); },
+    async recordNoSignal(market, time, value) {
+      calls.push(["no_signal", market, time, value.reason, value.atr]);
+    },
     async recordRejected() { calls.push("rejected"); },
   };
   const pipeline = new PaperTradingService(market, strategy, execution, decisions, config,
     { operationContext: async () => "perpetual", entryBlockReason: async () => null });
   assert.equal((await pipeline.step()).reason, "no_signal");
-  assert.deepEqual(calls, ["candles", ["no_signal", "BTC", latest.openTime]]);
+  assert.deepEqual(calls,
+    ["candles", "analyze", ["no_signal", "BTC", latest.openTime, "no_pullback", 2]]);
   execution.replay = async () => state({ position: { tradeId: "existing", market: "BTC" } });
   assert.equal((await pipeline.step()).action, "NONE");
-  assert.deepEqual(calls, ["candles", ["no_signal", "BTC", latest.openTime], "book", "close"]);
+  assert.deepEqual(calls,
+    ["candles", "analyze", ["no_signal", "BTC", latest.openTime, "no_pullback", 2], "book", "close"]);
 });
 
 test("records rejected signals and surfaces decision journal failures", async () => {
@@ -490,7 +509,7 @@ test("records rejected signals and surfaces decision journal failures", async ()
       async loadInitialCandles() { return { trend: [], signal: [candidate.candle] }; },
       async getTopOfBook() { return quote(); },
     },
-    { evaluate: () => candidate },
+    { analyze: () => analysis("signal", candidate) },
     {
       async replay() { return state(); },
       async open() { return { executed: false, reason: "daily_trade_limit" }; },
@@ -510,7 +529,7 @@ test("records rejected signals and surfaces decision journal failures", async ()
       async loadInitialCandles() { return { trend: [], signal: [candidate.candle] }; },
       async getTopOfBook() { return quote(); },
     },
-    { evaluate: () => candidate },
+    { analyze: () => analysis("signal", candidate) },
     {
       async replay() { return state(); },
       async open() { return { executed: false, reason: "daily_trade_limit" }; },
@@ -525,7 +544,7 @@ test("records rejected signals and surfaces decision journal failures", async ()
 test("does not evaluate or execute a perpetual strategy in spot context", async () => {
   const pipeline = new PaperTradingService(
     { loadInitialCandles: () => { throw new Error("perpetual data read"); } },
-    { evaluate: () => { throw new Error("strategy evaluated"); } },
+    { analyze: () => { throw new Error("strategy evaluated"); } },
     { replay: () => { throw new Error("perpetual journal read"); } },
     {}, config, { operationContext: async () => "spot" },
   );
@@ -619,7 +638,7 @@ test("blocks old-market entries before data loading and after in-flight data for
           if (changeAt === "book") changed = true;
           return quote();
         },
-      }, { evaluate: () => signal() }, {
+      }, { analyze: () => analysis("signal", signal()) }, {
         replay: async () => state(),
         open: () => assert.fail("An old-market entry must never execute"),
       }, {}, config, {

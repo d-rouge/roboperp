@@ -49,6 +49,7 @@ export interface BotSettings {
     cooldownCandles: number;
   };
   execution: {
+    mode: "paper" | "exchange";
     stopAtrMultiplier: number;
     targetRMultiplier: number;
     feeBps: number;
@@ -105,6 +106,7 @@ const BotSettingsSchema = new Schema<BotSettings>(
       cooldownCandles: { type: Number, required: true },
     },
     execution: {
+      mode: { type: String, enum: ["paper", "exchange"], required: true, default: "paper" },
       stopAtrMultiplier: { type: Number, required: true },
       targetRMultiplier: { type: Number, required: true },
       feeBps: { type: Number, required: true },

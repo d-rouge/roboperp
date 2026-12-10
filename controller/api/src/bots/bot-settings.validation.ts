@@ -39,7 +39,7 @@ export function parseBotSettings(input: unknown): BotSettings {
   ], 'risk');
   const execution = fields(settings.execution, [
     'stopAtrMultiplier', 'targetRMultiplier', 'feeBps', 'slippageBps',
-  ], 'execution');
+  ], 'execution', ['mode']);
   const parsedStrategy = validateParameters(emaAtrParameterDescriptor, {
     fastPeriod: strategy.trendFastEma, slowPeriod: strategy.trendSlowEma,
     signalPeriod: strategy.signalEma, atrPeriod: strategy.atrPeriod,
@@ -111,12 +111,21 @@ export function parseBotSettings(input: unknown): BotSettings {
       cooldownCandles: number(risk.cooldownCandles, 'cooldownCandles', 0, 20, true),
     },
     execution: {
+      mode: executionMode(execution.mode),
       stopAtrMultiplier: positive(execution.stopAtrMultiplier, 'stopAtrMultiplier'),
       targetRMultiplier: positive(execution.targetRMultiplier, 'targetRMultiplier'),
       feeBps: number(execution.feeBps, 'feeBps', 0, 100),
       slippageBps: number(execution.slippageBps, 'slippageBps', 0, 100),
     },
   };
+}
+
+function executionMode(value: unknown): 'paper' | 'exchange' {
+  if (value === undefined) return 'exchange';
+  if (value !== 'paper' && value !== 'exchange') {
+    throw new BadRequestException('Invalid execution.mode');
+  }
+  return value;
 }
 
 function positiveBounded(value: unknown, path: string, max: number): number {

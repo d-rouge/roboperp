@@ -53,7 +53,10 @@ export default function InlineSettingEditor({
         ) : (
           <select autoFocus value={input} disabled={mutation.isPending}
             onChange={(event) => { setInput(event.currentTarget.value); mutation.reset() }}>
-            {field === 'strategyId' ? availableStrategies.map((strategy) => (
+            {field === 'executionMode' ? (
+              <><option value="paper">Paper (simulated fills)</option>
+                <option value="exchange">Exchange (real orders)</option></>
+            ) : field === 'strategyId' ? availableStrategies.map((strategy) => (
               <option key={strategy.id} value={strategy.id}
                 disabled={!strategy.operationContexts.includes(settings.operationContext) || strategy.compatibility?.compatible === false}>
                 {strategy.label}{strategy.compatibility?.compatible === false

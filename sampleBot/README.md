@@ -343,6 +343,23 @@ cadence; dashboard refreshes use their own 30-second interval.
 
 ## Exchange execution
 
+`sampleBot/src/execution/` defines the broker boundary. `ExecutionVenue` is the
+only interface the strategy, risk, and journal code know about; the router
+selects an implementation from `settings.execution.mode` (seeded from
+`EXECUTION_MODE` at startup, so a change requires a restart).
+
+- `paper` (default): `PaperVenue` fills the entry at the observed touch plus
+  `SLIPPAGE_BPS`, charges `FEE_BPS`, and evaluates the stop/target against
+  closed 5-minute candles, stopping first when one candle touches both. It
+  never signs or sends an order, so no API-agent key is required. Position and
+  protection come from the journal, so a restart keeps the simulated trade.
+- `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
+  exchange-native stop/target triggers on the configured network.
+
+`execution_events` records `mode`, and the unique indexes include it, so paper
+and exchange runs never mix PnL, limits, or performance. Events written before
+execution modes existed are treated as `exchange`.
+
 `npm run strategy:step` performs one non-entry evaluation; new orders still
 require Play and the bot's persisted enabled state. The controller Play action
 runs the strategy at candle intervals. Stop blocks new entries while the bot

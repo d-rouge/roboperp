@@ -7,7 +7,7 @@ const settings = {
   paperCapitalUsd: 419.96, leverage: 1, marketMonitorEnabled: true, marketMonitorIntervalMs: 10000,
   strategy: { trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 },
   risk: { riskPerTrade: 0.0025, maxDailyLoss: 0.01, maxDailyTrades: 4, cooldownCandles: 2 },
-  execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
+  execution: { mode: 'exchange', stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
 }
 const configuration = {
   name: 'sampleBot', displayName: 'RoboPerp', settings,
@@ -25,19 +25,21 @@ test('every editable value changes only its own setting with correct display-uni
     ['maxDailyTrades', '5', 'risk', 5], ['cooldownCandles', '0', 'risk', 0],
     ['stopAtrMultiplier', '1.8', 'execution', 1.8], ['targetRMultiplier', '2', 'execution', 2],
     ['slippageBps', '10', 'execution', 10],
+    ['executionMode', 'paper', 'execution', 'paper'],
     ['marketMonitorIntervalMs', '15', null, 15000],
     ['marketMonitorEnabled', 'false', null, false],
     ['strategyId', 'another-strategy', null, 'another-strategy'],
   ]
   for (const [field, input, group, value] of cases) {
     const expected = structuredClone(settings)
-    if (group) expected[group][field] = value
+    if (field === 'executionMode') expected.execution.mode = value
+    else if (group) expected[group][field] = value
     else expected[field] = value
     const actual = updateSetting(settings, field, input)
     assert.deepEqual(actual, expected)
     assert.equal(settingInputValue(actual, field), input)
     assert.equal(actual.paperCapitalUsd, settings.paperCapitalUsd)
-    if (field !== 'slippageBps') {
+    if (field !== 'slippageBps' && field !== 'executionMode') {
       assert.equal(actual.execution.slippageBps, settings.execution.slippageBps)
     }
     assert.equal(settings.strategy.trendFastEma, 20)
@@ -56,6 +58,7 @@ test('rejects blank, nonfinite, out-of-range and fractional integer operational 
     ['marketMonitorIntervalMs', '4'], ['marketMonitorIntervalMs', '61'],
     ['stopAtrMultiplier', '0'], ['targetRMultiplier', '-1'],
     ['slippageBps', '0'], ['slippageBps', '101'],
+    ['executionMode', 'live'],
     ['marketMonitorEnabled', 'yes'], ['strategyId', '../invalid'],
   ]) assert.throws(() => updateSetting(settings, field, input), undefined, `${field}: ${input}`)
 })

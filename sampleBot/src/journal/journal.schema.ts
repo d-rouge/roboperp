@@ -6,6 +6,7 @@ export const PAPER_EVENT_MODEL = "ExecutionEvent";
 export const PaperEventSchema = new Schema<JournalEvent>({
   botName: { type: String, required: true },
   network: { type: String, enum: ["mainnet", "testnet"], required: true },
+  mode: { type: String, enum: ["paper", "exchange"], required: true, default: "exchange" },
   eventId: { type: String, required: true },
   tradeId: { type: String, required: true },
   type: { type: String, enum: ["OPEN", "CLOSE"], required: true },
@@ -30,6 +31,6 @@ export const PaperEventSchema = new Schema<JournalEvent>({
   position: { type: Schema.Types.Mixed, default: null },
 }, { collection: "execution_events", strict: "throw", versionKey: false });
 
-PaperEventSchema.index({ botName: 1, network: 1, eventId: 1 }, { unique: true });
-PaperEventSchema.index({ botName: 1, network: 1, tradeId: 1, type: 1 }, { unique: true });
-PaperEventSchema.index({ botName: 1, network: 1, type: 1, _id: -1 });
+PaperEventSchema.index({ botName: 1, network: 1, mode: 1, eventId: 1 }, { unique: true });
+PaperEventSchema.index({ botName: 1, network: 1, mode: 1, tradeId: 1, type: 1 }, { unique: true });
+PaperEventSchema.index({ botName: 1, network: 1, mode: 1, type: 1, _id: -1 });

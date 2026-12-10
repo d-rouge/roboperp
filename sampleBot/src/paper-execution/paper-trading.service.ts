@@ -47,18 +47,22 @@ export class PaperTradingService {
     const blocked = await entryBlockReason();
     if (blocked) return { action: "NONE", reason: blocked };
     const { trend, signal } = await this.market.loadInitialCandles();
-    const candidate = this.strategy.evaluate(trend, signal);
+    // One analysis pass feeds both the signal and the persisted decision panel.
+    const analysis = this.strategy.analyze(trend, signal);
+    const candidate = analysis.signal;
     if (!candidate) {
       const latest = signal.at(-1);
       if (!latest) throw new Error("Missing signal series");
       await this.decisions.recordNoSignal(
         this.config.getOrThrow<string>("MARKET"),
         latest.openTime,
+        analysis,
       );
       this.logger.log(JSON.stringify({
         event: "strategy_step",
         action: "NONE",
         reason: "no_signal",
+        analysisReason: analysis.reason,
         candleOpenTime: latest.openTime,
       }));
       return { action: "NONE", reason: "no_signal" };

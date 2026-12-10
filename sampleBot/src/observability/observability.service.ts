@@ -25,7 +25,7 @@ export class ObservabilityService {
     const tradingEnabled = await this.bots.isStrategyEnabled();
     return {
       status: position ? "position_open" : "idle",
-      mode: "exchange",
+      mode: this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"),
       tradingEnabled,
       automaticTrading: tradingEnabled,
       market: this.config.getOrThrow<string>("MARKET"),
@@ -55,14 +55,16 @@ export class ObservabilityService {
     this.requireJournal();
     return this.journal.page(limit, before, undefined, tradeId,
       this.config.getOrThrow<string>("BOT_NAME"),
-      this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"));
+      this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"));
   }
 
   async tradesPage(limit: number, before?: Types.ObjectId) {
     this.requireJournal();
     return this.journal.page(limit, before, "CLOSE", undefined,
       this.config.getOrThrow<string>("BOT_NAME"),
-      this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"));
+      this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"));
   }
 
   async decisionsPage(limit: number, before?: Types.ObjectId, rejectedOnly = false) {

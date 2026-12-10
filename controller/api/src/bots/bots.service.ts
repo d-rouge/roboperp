@@ -9,6 +9,10 @@ import { DEFAULT_STRATEGY_ID, type BotConfiguration, type BotDocument, type BotS
 import { isOnline, publicWallet, settingsFor, strategiesFor, strategyDetails, toConfiguration, toSummary } from './bot-views.js';
 import { BotsRepository } from './bots.repository.js';
 
+function modeOf(bot: BotDocument): 'paper' | 'exchange' {
+  return bot.settings?.execution?.mode ?? 'exchange';
+}
+
 export type {
   BotApiWallet, BotConfiguration, BotDescription, BotSettings, BotSummary, StrategyDefinition,
 } from './bot-types.js';
@@ -154,7 +158,7 @@ export class BotsService implements OnModuleDestroy {
     }
     if (current.settings.market === market) return this.getConfiguration(name);
     if (current.strategyEnabled) throw new ConflictException('Stop the strategy before changing markets');
-    if (await this.repository.hasOpenExecution(name, current.network)) {
+    if (await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
       throw new ConflictException('Close the open exchange position before changing markets');
     }
     const catalog = await this.marketAccount.listMarkets(current.network, kind);
@@ -214,10 +218,11 @@ export class BotsService implements OnModuleDestroy {
       if (current?.settings?.operationContext === 'spot') {
         throw new ConflictException('Spot order execution is not implemented yet');
       }
-      if (!current?.apiWallet || current.apiWallet.status !== 'configured') {
+      if ((current?.settings?.execution?.mode ?? 'exchange') !== 'paper'
+        && (!current?.apiWallet || current.apiWallet.status !== 'configured')) {
         throw new ConflictException('A configured Hyperliquid API agent is required to start the strategy');
       }
-      if (!isOnline(current.lastSeenAt)) {
+      if (!current || !isOnline(current.lastSeenAt)) {
         throw new ConflictException('The bot must be online before starting the strategy');
       }
       if (current?.settings && current.availableStrategies) {
@@ -269,7 +274,7 @@ export class BotsService implements OnModuleDestroy {
     }
     const previous = current.settings.operationContext ?? 'perpetual';
     if (previous === kind) return this.getConfiguration(name);
-    if (await this.repository.hasOpenExecution(name, current.network)) {
+    if (await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
       throw new ConflictException('Close the open exchange position before switching operation context');
     }
     const account = await this.marketAccount.read(
@@ -334,9 +339,15 @@ export class BotsService implements OnModuleDestroy {
       if (current.strategyEnabled) {
         throw new ConflictException('Stop the strategy before changing strategies');
       }
-      if (await this.repository.hasOpenExecution(name, current.network)) {
+      if (await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
         throw new ConflictException('Close the open exchange position before changing strategies');
       }
+    }
+    const modeChanged = (settings.execution.mode ?? 'exchange')
+      !== (current.settings.execution.mode ?? 'exchange');
+    if (modeChanged && settings.execution.mode === 'exchange'
+      && (!current.apiWallet || current.apiWallet.status !== 'configured')) {
+      throw new ConflictException('Configure a Hyperliquid API agent before switching to exchange execution');
     }
     if (current.apiWallet && !current.network) {
       throw new ConflictException('Restart the bot to register its market and network');
@@ -350,7 +361,7 @@ export class BotsService implements OnModuleDestroy {
       if (!current.apiWallet && isOnline(current.lastSeenAt)) {
         throw new ConflictException('Stop the bot before changing its allocation or leverage');
       }
-      if (current.network && await this.repository.hasOpenExecution(name, current.network)) {
+      if (current.network && await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
         throw new ConflictException('Close the open exchange position before changing its allocation or leverage');
       }
     }
@@ -363,8 +374,8 @@ export class BotsService implements OnModuleDestroy {
         throw new ConflictException('Account-specific fees are unavailable');
       }
     }
-    if (capitalChanged && current.apiWallet &&
-      (!account?.balances || settings.paperCapitalUsd > account.balances.availableUsd)) {
+    if (capitalChanged && current.apiWallet && (settings.execution.mode ?? 'exchange') === 'exchange'
+      && (!account?.balances || settings.paperCapitalUsd > account.balances.availableUsd)) {
       throw new ConflictException('Strategy allocation exceeds available USD in the selected account segment');
     }
     if (leverageChanged && operationContext !== 'perpetual') {

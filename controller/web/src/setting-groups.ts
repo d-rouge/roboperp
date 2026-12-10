@@ -54,7 +54,25 @@ export function buildSettingGroups(
       }] : []),
     ],
   }
-  if (kind === 'spot') return [strategyGroup, allocationGroup]
+  const executionGroup: SettingGroup = {
+    id: 'execution',
+    title: 'Broker',
+    settings: [
+      {
+        id: 'executionMode',
+        label: 'Execution mode',
+        value: settings.execution.mode === 'paper' ? 'Paper (simulated)' : 'Exchange (real orders)',
+        description: 'Paper fills orders locally; exchange sends them to the configured network.',
+      },
+      {
+        id: 'slippageBps',
+        label: 'Execution slippage',
+        value: `${decimal(settings.execution.slippageBps)} bps`,
+        description: 'Price protection on entry, and the book depth counted as executable.',
+      },
+    ],
+  }
+  if (kind === 'spot') return [strategyGroup, allocationGroup, executionGroup]
   return [
     strategyGroup,
     allocationGroup,
@@ -104,13 +122,8 @@ export function buildSettingGroups(
           value: `${decimal(settings.execution.targetRMultiplier)}R`,
           description: 'Target expressed as a multiple of risk.',
         },
-        {
-          id: 'slippageBps',
-          label: 'Execution slippage',
-          value: `${decimal(settings.execution.slippageBps)} bps`,
-          description: 'Price protection on entry, and the book depth counted as executable.',
-        },
       ],
     },
+    executionGroup,
   ]
 }

@@ -6,29 +6,13 @@ import { agentWallet } from "../agent-wallet.js";
 import type { Direction } from "../strategy/strategy.types.js";
 import type { MarketQuote } from "../market-data/market-data.types.js";
 
-export interface ExchangeFill {
-  orderId: number;
-  price: number;
-  quantity: number;
-  fee: number | null;
-  realizedPnl: number | null;
-  clientOrderId: `0x${string}`;
-}
+import type {
+  ExchangeFill, ExchangeProtection, ExecutionVenue, ProtectiveFill,
+} from "../execution/execution-venue.js";
 
-export interface ExchangeProtection {
-  clientOrderIds: [`0x${string}`, `0x${string}`];
-}
-
-export interface ProtectiveFill {
-  coin: string;
-  cloid?: `0x${string}`;
-  oid: number;
-  px: string;
-  sz: string;
-  fee: string;
-  closedPnl: string;
-  time: number;
-}
+export type {
+  ExchangeFill, ExchangeProtection, ProtectiveFill,
+} from "../execution/execution-venue.js";
 
 export class ExchangeFillUnavailableError extends Error {
   constructor(orderId: number) {
@@ -58,7 +42,7 @@ function orderPrice(value: number, direction: Direction, sizeDecimals: number): 
 }
 
 @Injectable()
-export class HyperliquidExecutionAdapter {
+export class HyperliquidExecutionAdapter implements ExecutionVenue {
   private readonly transport: HttpTransport;
 
   constructor(private readonly config: ConfigService) {
@@ -66,6 +50,10 @@ export class HyperliquidExecutionAdapter {
       isTestnet: config.getOrThrow<string>("HYPERLIQUID_NETWORK") === "testnet",
       timeout: config.getOrThrow<number>("MARKET_DATA_TIMEOUT_MS"),
     });
+  }
+
+  prepareMarket(market: string, leverage: number): Promise<number> {
+    return this.setLeverage(market, leverage);
   }
 
   async setLeverage(

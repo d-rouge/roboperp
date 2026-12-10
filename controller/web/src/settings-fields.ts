@@ -1,8 +1,8 @@
 import { isBotConfiguration, isRecord, type BotConfiguration, type BotSettings } from './bot.types.ts'
 
 export type SettingId = keyof BotSettings['risk'] |
-  'stopAtrMultiplier' | 'targetRMultiplier' | 'slippageBps' | 'strategyId' | 'paperCapitalUsd' |
-  'leverage' | 'marketMonitorEnabled' | 'marketMonitorIntervalMs'
+  'stopAtrMultiplier' | 'targetRMultiplier' | 'slippageBps' | 'executionMode' | 'strategyId' |
+  'paperCapitalUsd' | 'leverage' | 'marketMonitorEnabled' | 'marketMonitorIntervalMs'
 
 const numberInputs = {
   riskPerTrade: { min: 0, max: 1, step: 'any', unit: '%' },
@@ -18,7 +18,7 @@ const numberInputs = {
 } as const
 
 export function settingNumberInput(field: SettingId) {
-  return field === 'strategyId' || field === 'marketMonitorEnabled'
+  return field === 'strategyId' || field === 'marketMonitorEnabled' || field === 'executionMode'
     ? null : numberInputs[field]
 }
 
@@ -26,6 +26,7 @@ export function settingInputValue(settings: BotSettings, field: SettingId): stri
   switch (field) {
     case 'strategyId': case 'marketMonitorEnabled': case 'paperCapitalUsd': case 'leverage':
       return String(settings[field])
+    case 'executionMode': return settings.execution.mode
     case 'marketMonitorIntervalMs': return String(settings[field] / 1000)
     case 'riskPerTrade': case 'maxDailyLoss': return String(settings.risk[field] * 100)
     case 'maxDailyTrades': case 'cooldownCandles': return String(settings.risk[field])
@@ -42,6 +43,10 @@ export function updateSetting(settings: BotSettings, field: SettingId, input: st
   if (field === 'marketMonitorEnabled') {
     if (input !== 'true' && input !== 'false') throw new Error('Select Enabled or Disabled')
     return { ...settings, marketMonitorEnabled: input === 'true' }
+  }
+  if (field === 'executionMode') {
+    if (input !== 'paper' && input !== 'exchange') throw new Error('Select paper or exchange execution')
+    return { ...settings, execution: { ...settings.execution, mode: input } }
   }
   const value = Number(input)
   const { min, max, step } = numberInputs[field]

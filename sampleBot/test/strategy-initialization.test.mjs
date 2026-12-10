@@ -18,7 +18,7 @@ const legacy = () => ({
   paperCapitalUsd: 10000, marketMonitorEnabled: false, marketMonitorIntervalMs: 10000,
   strategy: { trendFastEma: 20, trendSlowEma: 50, signalEma: 20, atrPeriod: 14 },
   risk: { riskPerTrade: 0.0025, maxDailyLoss: 0.01, maxDailyTrades: 4, cooldownCandles: 2 },
-  execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
+  execution: { mode: "exchange", stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
 });
 
 function fixture(t, transform = (bars) => bars) {
@@ -26,7 +26,7 @@ function fixture(t, transform = (bars) => bars) {
   t.mock.method(Date, "now", () => clock);
   const config = new ConfigService({
     BOT_NAME: "simulationBot", HYPERLIQUID_NETWORK: "testnet", MARKET_DATA_TIMEOUT_MS: 10000,
-    MARKET: "BTC", PAPER_CAPITAL_USD: 10000,
+    MARKET: "BTC", PAPER_CAPITAL_USD: 10000, EXECUTION_MODE: "exchange",
   });
   const record = {
     _id: "simulationBot", name: "simulationBot", network: "testnet", strategyEnabled: false,

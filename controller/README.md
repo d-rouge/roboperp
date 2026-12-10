@@ -30,11 +30,15 @@ does not offer a misleading "Disconnect" button. Private keys are never stored
 in the shared `bots` collection or returned by the controller API.
 
 Play/Stop starts or stops the perpetual exchange strategy without stopping its
-process. Play requires the bot to be online with a configured API agent. Entries
-are protected IOC orders and receive exchange-native stop-loss/take-profit
-orders. The selected network determines where orders are sent. On the
+process. In exchange mode Play requires the bot to be online with a configured
+API agent; entries are protected IOC orders with exchange-native
+stop-loss/take-profit orders, and the selected network determines where orders
+are sent. In paper mode no key is required: fills are simulated from real
+market data and never reach an exchange. The execution mode is shown and edited
+under *Broker & execution* and applies after a bot restart. On the
 configuration page, click an editable value to change it directly
-in its row: strategy, EMA and ATR periods, risk limits, exit rules, and monitoring.
+in its row: strategy, EMA and ATR periods, risk limits, exit rules, broker and
+monitoring.
 Each row offers Save and Cancel; Enter submits a numeric edit and Escape cancels.
 There is no separate Edit settings screen. Invalid values and server errors remain
 beside the edited field. Before saving, the editor reads the latest settings,

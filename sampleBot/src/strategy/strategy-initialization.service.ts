@@ -81,7 +81,7 @@ export class StrategyInitializationService implements OnModuleInit {
     await updateBotSnapshot(this.bots,
       { _id: name, settings: bot.settings, startedAt: bot.startedAt },
       { $set: {
-        capabilities: strategyCapabilities(instrument),
+        capabilities: strategyCapabilities(instrument, this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE")),
         availableStrategies: this.strategies.availableStrategies,
       } },
     );

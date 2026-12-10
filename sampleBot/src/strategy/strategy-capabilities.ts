@@ -1,9 +1,11 @@
 import type { StrategyInstrument as Instrument, Issue, Requirements } from "@algo-trading/strategies/contracts";
 
-export function strategyCapabilities(instrument: Instrument | null) {
+export function strategyCapabilities(
+  instrument: Instrument | null, executionMode: "paper" | "exchange" = "exchange",
+) {
   return {
     instrument,
-    executionMode: "exchange",
+    executionMode,
     economicModel: "linear-usdc-perpetual",
     allowedDirections: ["long", "short"],
     candleStreams: instrument ? ["5m", "15m"].map((timeframe) => ({

@@ -1,9 +1,11 @@
 import type { OpenPosition } from "../risk/risk.types.js";
+import type { ExecutionMode } from "../execution/execution-venue.js";
 import type { Direction, StrategySignal } from "../strategy/strategy.types.js";
 
 export interface JournalEvent {
   botName: string;
   network: "mainnet" | "testnet";
+  mode: ExecutionMode;
   eventId: string;
   tradeId: string;
   type: "OPEN" | "CLOSE";

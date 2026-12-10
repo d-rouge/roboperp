@@ -98,8 +98,10 @@ function BotConfigurationPage() {
                 allocationPendingRestart={configuration.data.allocationPendingRestart}
                 operationContext={configuration.data.operationContext}
                 startBlocked={editing !== null || parameterEditing !== null ||
-                  !configuration.data.online || !configuration.data.apiWallet ||
-                  configuration.data.apiWallet.status !== 'configured' ||
+                  !configuration.data.online ||
+                  ((configuration.data.settings?.execution.mode ?? 'exchange') !== 'paper' &&
+                    (!configuration.data.apiWallet ||
+                      configuration.data.apiWallet.status !== 'configured')) ||
                   configuration.data.availableStrategies.find((strategy) =>
                     strategy.id === configuration.data.settings?.strategyId)?.compatibility?.compatible === false}
               />
@@ -333,6 +335,29 @@ function BotConfigurationPage() {
                     </div>
                   ))}
                 </section>
+                {groups.filter((group) => group.id === 'execution').map((group) => (
+                  <section className="settings-card execution-broker" aria-labelledby="execution-broker-title" key={group.id}>
+                    <h2 id="execution-broker-title">Broker &amp; execution</h2>
+                    <div className="setting-subgroup">
+                      <h3>{group.title}</h3>
+                      <SettingRows
+                        botName={configuration.data.name}
+                        settings={configuration.data.settings!}
+                        availableStrategies={configuration.data.availableStrategies}
+                        items={group.settings}
+                        editing={editing}
+                        disabled={editing !== null || parameterEditing !== null || contextMutation.isPending ||
+                          configuration.data.strategyEnabled}
+                        onEdit={(id) => { setSaved(false); setChoosingMarket(false); setEditing(id) }}
+                        onClose={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); setSaved(true) }}
+                      />
+                    </div>
+                    <p className="settings-note">
+                      Broker changes require a restart. Paper mode never signs or sends orders.
+                    </p>
+                  </section>
+                ))}
               </div>
               {groups.filter((group) => group.id === 'allocation').map((group) => (
                 <section className="settings-card allocation-performance" aria-labelledby="allocation-title" key={group.id}>

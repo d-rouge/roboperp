@@ -8,11 +8,14 @@ import { StrategyModule } from "../strategy/strategy.module.js";
 import { PaperTradingService } from "./paper-trading.service.js";
 import { BotsModule } from "../bots/bots.module.js";
 import { StrategyRunnerService } from "./strategy-runner.service.js";
-import { HyperliquidExecutionAdapter } from "./hyperliquid-execution.adapter.js";
+import { ExecutionModule } from "../execution/execution.module.js";
 
 @Module({
-  imports: [JournalModule, MarketDataModule, RiskModule, StrategyModule, DecisionsModule, BotsModule],
-  providers: [HyperliquidExecutionAdapter, PaperExecutionService, PaperTradingService, StrategyRunnerService],
+  imports: [
+    ExecutionModule, JournalModule, MarketDataModule, RiskModule, StrategyModule,
+    DecisionsModule, BotsModule,
+  ],
+  providers: [PaperExecutionService, PaperTradingService, StrategyRunnerService],
   exports: [PaperExecutionService, PaperTradingService, StrategyRunnerService],
 })
 export class PaperExecutionModule {}
