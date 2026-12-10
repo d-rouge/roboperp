@@ -1,0 +1,29 @@
+import type { OpenPosition } from "../risk/risk.types.js";
+import type { Direction, StrategySignal } from "../strategy/strategy.types.js";
+
+export interface JournalEvent {
+  botName: string;
+  network: "mainnet" | "testnet";
+  eventId: string;
+  tradeId: string;
+  type: "OPEN" | "CLOSE";
+  market: string;
+  direction: Direction;
+  timestamp: number;
+  quoteTimestamp: number;
+  signalCandleTime: number;
+  bid: number;
+  ask: number;
+  price: number;
+  quantity: number;
+  spread: number;
+  slippage: number;
+  fee: number;
+  balance: number;
+  stop: number;
+  target: number;
+  indicators: StrategySignal["indicators"];
+  reason: "SIGNAL" | "STOP" | "TARGET" | "EMERGENCY";
+  realizedPnl: number | null;
+  position: OpenPosition | null;
+}

@@ -1,0 +1,41 @@
+{
+  "name": "samplebot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NestJS Hyperliquid BTC perpetual strategy bot",
+  "scripts": {
+    "build": "npm --prefix .. run build --workspace @algo-trading/strategies && nest build",
+    "start": "nest start",
+    "start:dev": "npm --prefix .. run build --workspace @algo-trading/strategies && nest start --watch",
+    "start:prod": "node dist/main.js",
+    "market:check": "npm run build && node dist/market-data/check-market.js",
+    "testnet:check": "npm run build && node dist/market-data/check-testnet.js",
+    "strategy:step": "npm run build && node dist/paper-execution/run-step.js",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:integration": "npm run build && node --test test/*.integration.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@algo-trading/strategies": "0.1.0",
+    "@nestjs/common": "^12.1.0",
+    "@nestjs/config": "^12.0.1",
+    "@nestjs/core": "^12.1.0",
+    "@nestjs/mongoose": "^12.0.0",
+    "@nestjs/platform-express": "^12.1.0",
+    "@nktkas/hyperliquid": "^0.33.3",
+    "joi": "^18.2.9",
+    "mongoose": "^9.10.2",
+    "reflect-metadata": "^0.2.2",
+    "viem": "^2.38.0",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.24",
+    "@types/node": "^22.20.4",
+    "typescript": "^6.0.3"
+  }
+}

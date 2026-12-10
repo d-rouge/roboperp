@@ -1,0 +1,60 @@
+import { BadRequestException, Controller, Get, Query } from "@nestjs/common";
+import { ObservabilityService } from "./observability.service.js";
+import { parsePage } from "./pagination.js";
+
+@Controller()
+export class StatusController {
+  constructor(private readonly observability: ObservabilityService) {}
+
+  @Get("health")
+  health() {
+    return this.observability.health();
+  }
+
+  @Get("status")
+  status() {
+    return this.observability.status();
+  }
+
+  @Get("journal")
+  journal(
+    @Query("limit") limit?: string,
+    @Query("before") before?: string,
+    @Query("tradeId") tradeId?: string,
+  ) {
+    if (tradeId !== undefined && (tradeId.length < 1 || tradeId.length > 120)) {
+      throw new BadRequestException("tradeId non valido");
+    }
+    const page = parsePage(limit, before);
+    return this.observability.journalPage(page.limit, page.before, tradeId);
+  }
+
+  @Get("trades")
+  trades(@Query("limit") limit?: string, @Query("before") before?: string) {
+    const page = parsePage(limit, before);
+    return this.observability.tradesPage(page.limit, page.before);
+  }
+
+  @Get("signals/decisions")
+  decisions(@Query("limit") limit?: string, @Query("before") before?: string) {
+    const page = parsePage(limit, before);
+    return this.observability.decisionsPage(page.limit, page.before);
+  }
+
+  @Get("signals/rejected")
+  rejected(@Query("limit") limit?: string, @Query("before") before?: string) {
+    const page = parsePage(limit, before);
+    return this.observability.decisionsPage(page.limit, page.before, true);
+  }
+
+  @Get("performance")
+  performance(@Query("date") date?: string) {
+    const selected = date ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(selected)
+      || !Number.isFinite(Date.parse(`${selected}T00:00:00.000Z`))
+      || new Date(`${selected}T00:00:00.000Z`).toISOString().slice(0, 10) !== selected) {
+      throw new BadRequestException("date deve essere una data UTC YYYY-MM-DD valida");
+    }
+    return this.observability.performance(selected);
+  }
+}

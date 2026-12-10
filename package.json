@@ -1,0 +1,17 @@
+{
+  "name": "roboperp",
+  "private": true,
+  "workspaces": [
+    "strategies",
+    "sampleBot",
+    "controller/api",
+    "controller/web"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @algo-trading/strategies && npm run build --workspace samplebot && npm run build --workspace @controller/api && npm run build --workspace @controller/web",
+    "test:strategies": "npm run test --workspace @algo-trading/strategies"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

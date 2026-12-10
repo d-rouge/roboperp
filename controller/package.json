@@ -1,0 +1,21 @@
+{
+  "name": "controller",
+  "private": true,
+  "scripts": {
+    "build:strategies": "npm --prefix .. run build --workspace @algo-trading/strategies",
+    "predev:api": "npm run build:strategies",
+    "dev:api": "npm --prefix .. run start:dev --workspace @controller/api",
+    "predev:web": "npm run build:strategies",
+    "dev:web": "npm --prefix .. run dev --workspace @controller/web",
+    "prebuild": "npm run build:strategies",
+    "build": "npm --prefix .. run build --workspace @controller/api && npm --prefix .. run build --workspace @controller/web",
+    "lint": "npm --prefix .. run lint --workspace @controller/api && npm --prefix .. run lint --workspace @controller/web",
+    "pretest": "npm run build:strategies",
+    "test": "npm --prefix .. run test --workspace @controller/api && npm --prefix .. run test --workspace @controller/web",
+    "pretest:e2e": "npm run build:strategies",
+    "test:e2e": "npm --prefix .. run test:e2e --workspace @controller/api"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

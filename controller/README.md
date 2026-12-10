@@ -1,0 +1,255 @@
+# Controller
+
+Local bot controller: a NestJS API in `api/` and a React/Vite dashboard in
+`web/`. The dashboard displays bots registered in the shared MongoDB `bots`
+collection. Each card summarizes the market, venue, network, execution mode,
+and a short description. Selecting a bot opens its operating context and the
+settings captured at startup. Each bot defines its own description in code and
+saves it on startup; older records without a description still show their
+available market and settings data.
+The configuration header subtitle combines the current verified market and
+assigned strategy (for example, `BTC/USDC perpetual - EMA / ATR pullback`).
+It updates after saved market, context, or strategy changes, shows
+`uninitialized` without an available assigned strategy, and explicitly marks
+unavailable market data rather than using a stale market.
+
+For configured bots, the card shows the public main-account address and the
+configuration page lists the provider, network, full main-account address, and
+API-agent name in a Hyperliquid connection card above
+Operating context. It reads the configured agent's name and expiry from
+Hyperliquid's public `extraAgents` endpoint and shows the expiry beside the name.
+If no name is reported, the agent address is shown instead. The card distinguishes
+an expiry date, no reported expiry, an unlisted agent, and an unavailable lookup.
+Expired agents are flagged for renewal. The page warns when the local agent key is missing or
+mismatched, the bot is offline (key status unknown), or public market/account
+reads fail. Public account reads do **not** verify that the agent is currently
+authorized by Hyperliquid; the signed `testnet:check` verifies a testnet agent
+only. To revoke an API agent, remove it in Hyperliquid using the main account.
+Stopping the bot or removing its local key does not revoke it, so the dashboard
+does not offer a misleading "Disconnect" button. Private keys are never stored
+in the shared `bots` collection or returned by the controller API.
+
+Play/Stop starts or stops the perpetual exchange strategy without stopping its
+process. Play requires the bot to be online with a configured API agent. Entries
+are protected IOC orders and receive exchange-native stop-loss/take-profit
+orders. The selected network determines where orders are sent. On the
+configuration page, click an editable value to change it directly
+in its row: strategy, EMA and ATR periods, risk limits, exit rules, and monitoring.
+Each row offers Save and Cancel; Enter submits a numeric edit and Escape cancels.
+There is no separate Edit settings screen. Invalid values and server errors remain
+beside the edited field. Before saving, the editor reads the latest settings,
+preserves unrelated changes, and rejects edits to a field or context changed
+since it was opened. Changes still apply after a bot restart.
+Exchange-provided balances, prices, fees, and funding remain read-only.
+The Strategy card shows the selected strategy; its dropdown currently offers only EMA / ATR
+pullback. The bot publishes its code-owned strategy catalog at startup, with
+stable IDs and supported operating contexts. Older bot records without a
+catalog or selected ID are treated as using EMA / ATR pullback. The API rejects
+unknown IDs and requires the strategy to be stopped and its exchange position
+closed before a strategy change. The change blocks Play until the bot restarts
+to load it. Perpetual-only controls are hidden in spot context; spot order
+execution remains unavailable. Save writes the settings to MongoDB; restart
+the bot to apply them.
+
+### Strategy parameters and initialization
+
+The installed bot catalog publishes the strategy's JSON Schema 2020-12 parameter
+descriptor, cross-field constraints, units, implementation/package versions,
+schema versions, descriptor hash, and compatibility information. Algorithm
+fields come from this descriptor rather than an EMA-specific browser form.
+Numbers, integers, booleans, text, and enums use appropriate inputs; unsupported
+descriptor features and validation issues remain visible. The shared strategy
+parameter module applies defaults only to absent values and never coerces
+strings, ignores unknown keys, or executes strategy calculations in the browser.
+
+The EMA/ATR adapter exposes fast/slow trend EMA, signal EMA, ATR period, and the
+two supported timeframe selections: trend `15m` and entry `5m`. These fixed
+enum choices describe actual adapter capabilities, not arbitrary timeframes.
+Risk limits, exit multipliers, monitoring, account funds, and credentials remain
+separate from algorithm parameters.
+
+`PUT /api/bots/:name/strategy/parameters` takes `strategyId`, `descriptorHash`,
+`parameters`, and `expectedSettings`. The controller validates against the bot's
+published descriptor and atomically checks the saved settings and catalog before
+writing desired parameters. A concurrent edit or descriptor change requires
+refresh and revalidation. The existing EMA settings are retained as a derived
+legacy adapter mirror, not a second source of parameter constraints. The bot
+revalidates against its installed definition on startup. Desired settings do not
+overwrite the running strategy configuration; a restart is required to apply
+them.
+
+**Simulate initialization** calls
+`POST /api/bots/:name/strategy/initialization`. The controller contacts the local
+bot at `BOT_API_URL` (default `http://127.0.0.1:3000`); configure that trusted base
+URL if the single bot runs elsewhere. The bot verifies the addressed bot name,
+paused status, selected strategy, desired parameters, and instrument, then
+retrieves real Hyperliquid history on the saved network.
+
+The simulation uses the behavior-preserving baseline: 200 closed trend candles
+at 15 minutes and 120 closed entry candles at 5 minutes, with requirements and
+minimum history declared by the library. It normalizes exchange timestamps to
+exclusive candle ends and checks continuity, alignment, OHLC, and availability
+at the explicit cutoff. Missing or unusable data produces `warming_up` or
+`blocked`, not a fabricated ready result. The candidate convergence/timing
+profiles in strategy specification section 16 are not automatically enabled.
+
+The last report is saved and displayed with its history counts, time boundaries,
+readiness, and next eligible trigger boundary. This is a **simulation of desired
+configuration**, not activation of a live strategy or a durable processing
+checkpoint. Warmup emits no trade intentions, submits no orders, and does not
+change account funds, exchange positions, or the execution journal. Changing the
+desired configuration invalidates the report. Historical warmup candles cannot
+authorize a trade through this endpoint; incremental feed, checkpoint recovery,
+and entry-policy migration remain separate implementation stages.
+
+### Account-derived values
+
+The selected market is verified against Hyperliquid metadata. The dashboard
+shows account balances and separately exposes strategy allocation, leverage,
+position size, realized P&L, and unrealized P&L. Account type is read from
+Hyperliquid; Unified Account availability uses USDC balances, holds, and
+maintenance limits. Perpetual leverage is applied as isolated (`isCross: false`);
+margin mode is not a user setting. For allocation changes through the API,
+the server refreshes the balance before accepting a change; API failures or
+insufficient funds reject it. the strategy must be stopped to change a
+wallet-backed allocation. Without a linked wallet, the existing rule requiring the bot
+to be offline remains. A saved allocation requires a bot restart: Play is
+disabled until the new allocation is applied.
+The same endpoint reads the main account's selected-context taker and maker
+rates from Hyperliquid `userFees` (including account-specific discounts). These
+current rates appear together in Operating context, not as editable fee settings.
+The server refreshes the taker rate when saving wallet-backed settings, and
+the bot refreshes it again on startup before order execution. An unavailable
+fee response prevents these operations rather than displaying a fixed fee as
+live. Perpetual execution records actual exchange fill prices and fees; the
+configured IOC price protection is a limit, not a guaranteed slippage amount.
+
+## Operation context
+
+Click the **Market** value to open a searchable list from Hyperliquid metadata
+on the bot's configured network and current context. Perpetual lists native,
+non-delisted USDC markets with supported quantity precision; spot lists
+unambiguous USDC pairs and marks noncanonical listings. Builder-deployed
+perpetuals and non-USDC quote pairs are not supported. Mainnet UBTC/USDC
+retains the BTC settings alias. Spot remains read-only.
+Select a pair and choose **Use selected market**. Confirming the current pair
+closes the picker without saving again or requiring another restart. Search
+results require an explicit selection if the current pair is filtered out.
+Switching requires a paused
+strategy and no open exchange position; it preserves capital and the execution journal and
+blocks Play until restart. Price and the configuration subtitle refresh for
+the saved pair immediately; the bot's startup description and monitor apply
+it after restart. Generic settings updates cannot bypass the picker or restore
+a stale market. The catalog is read via `GET /api/bots/:name/markets`, and
+selection uses `PUT /api/bots/:name/market` with `{ market, kind }`.
+
+New bots default to Perpetual. Existing records without a saved context retain
+Perpetual until explicitly switched, preserving their prior execution settings.
+The configuration page offers a **Spot / Perpetual** switch beside the Operating
+context heading while the strategy is stopped. The controller verifies the selected
+market and refuses a switch with an open exchange position. A successful switch
+is persisted and requires a bot restart to apply monitoring and account-fee
+configuration; Play remains disabled until then. Spot is currently **market
+and account observation only**: the API and UI reject starting spot order
+execution. Spot selection does not disable management of an already-open
+perpetual position.
+
+Operating context displays the chosen pair with a small, refreshed price beneath
+it, plus a compact taker/maker fee row for the selected account segment. Spot
+also shows its best bid/ask and a noncanonical market warning when applicable.
+Perpetual shows the current hourly funding rate. Realized P&L is derived from
+this bot's actual exchange fills and excludes funding; unrealized P&L comes
+from the exchange position state. Current position leverage and the market
+maximum are read-only account data. The strategy leverage is separately
+configurable and applied with `isCross: false`.
+Capital shows only the current available account balances for the selected
+network and segment, including while editing settings. The API queries
+`userAbstraction` for the main account. With standard/legacy (`disabled` or
+`default`) accounts, spot balances are total minus holds for USDC and the
+selected base asset; perpetual uses the exchange's withdrawable USD balance.
+With `unifiedAccount`, both contexts read shared USDC from
+`spotClearinghouseState`, never the separate perpetual withdrawable value.
+Capital labels this **Unified USDC available**. Availability is the lower of
+total minus holds and `tokenToAvailableAfterMaintenance` for canonical USDC;
+the limits are not subtracted twice. A funded unified account missing that
+maintenance limit fails explicitly instead of assuming all collateral is free.
+Spot base balances also respect a maintenance limit when one is supplied.
+Mode/read failures and unsupported `portfolioMargin` accounts do not fall back
+to a misleading standard balance. The response exposes `accountAbstraction`;
+it is null when no main account is configured. Account-specific fees and market
+prices remain specific to the selected context. Amounts retain fractional precision rather
+than being truncated to cents. Missing data is shown as unavailable, never as
+zero or simulated capital. Allocation is a maximum used for strategy sizing,
+not a transfer or reservation of exchange funds.
+Prices refresh with each market-account read (every 30 seconds while the
+dashboard is open). Spot reads the selected pair's order book and uses its
+bid/ask midpoint when both sides are present, or its exchange mark as a
+reference when the book is one-sided. The testnet BTC/USDC spot listing (`@50`)
+is noncanonical and its mark is currently unrepresentative of the broader
+BTC price; the market-status row warns that it is not an executable quote.
+Perpetual reads the selected asset's mark. Spot prices are never substituted with
+perpetual prices, so the same logic applies when leaving testnet.
+On mainnet the BTC spot asset is listed as UBTC (Unit Bitcoin), so the
+controller reads and displays its actual UBTC/USDC pair rather than looking
+for a nonexistent BTC token.
+An existing strategy allocation is never transferred between account segments.
+Standard accounts have separate spot and perpetual funds; Unified accounts
+share the same collateral, which must not be counted twice.
+
+Balance semantics follow the Hyperliquid
+[account abstraction documentation](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/account-abstraction-modes)
+and the [spot account API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot).
+
+A heartbeat every 5 seconds keeps the bot marked Online; it
+appears Offline after 20 seconds without a heartbeat. Alongside Online, the
+dashboard shows the uptime since that bot's most recent startup (for example,
+`23h` or `1d 12h`). Restarting the bot resets its startup timestamp. Uptime is
+hidden while the bot is Offline; older records show "Uptime unavailable" until
+the bot is restarted.
+
+## Running locally
+
+Requires Node.js >= 22.12 and npm.
+
+Start MongoDB and the bots with the same `MONGODB_URI`. Each bot registers its
+name and description at startup (`BOT_NAME` defaults to `sampleBot`). Initial
+settings come from the bot environment; subsequent restarts load its saved
+settings from the `bots` collection instead of overwriting them with environment
+defaults. The controller reads and updates the same record.
+
+```sh
+# From controller/
+cd ..
+npm ci
+cd controller
+MONGODB_URI=mongodb://127.0.0.1:27017/samplebot npm run dev:api
+```
+
+In another terminal, from the same directory:
+
+```sh
+npm run dev:web
+```
+
+Open the address printed by Vite (usually `http://127.0.0.1:5173`). The page
+requests `GET /api/health` and `GET /api/bots` through the Vite proxy to show
+API availability and registered bots. The API listens on `127.0.0.1:3100`
+(optional `PORT` variable). If you change `PORT`, also update the proxy target
+in `web/vite.config.ts`. The API and its health endpoint start without MongoDB,
+but the database must be reachable to load bots. Selecting a card opens
+`/bots/:name/configuration`, which loads the settings from
+`GET /api/bots/:name/configuration`.
+The editor saves a complete validated settings object with
+`PUT /api/bots/:name/configuration`.
+
+## Verification
+
+```sh
+npm run build
+npm run lint
+npm test
+npm run test:e2e
+```
+
+The page checks controller API availability and the bot heartbeat; it does not
+measure the operational health of each bot's trading strategy.

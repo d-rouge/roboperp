@@ -1,0 +1,35 @@
+import { Schema } from "mongoose";
+import type { JournalEvent } from "./journal.types.js";
+
+export const PAPER_EVENT_MODEL = "ExecutionEvent";
+
+export const PaperEventSchema = new Schema<JournalEvent>({
+  botName: { type: String, required: true },
+  network: { type: String, enum: ["mainnet", "testnet"], required: true },
+  eventId: { type: String, required: true },
+  tradeId: { type: String, required: true },
+  type: { type: String, enum: ["OPEN", "CLOSE"], required: true },
+  market: { type: String, required: true },
+  direction: { type: String, enum: ["LONG", "SHORT"], required: true },
+  timestamp: { type: Number, required: true },
+  quoteTimestamp: { type: Number, required: true },
+  signalCandleTime: { type: Number, required: true },
+  bid: { type: Number, required: true },
+  ask: { type: Number, required: true },
+  price: { type: Number, required: true },
+  quantity: { type: Number, required: true },
+  spread: { type: Number, required: true },
+  slippage: { type: Number, required: true },
+  fee: { type: Number, required: true },
+  balance: { type: Number, required: true },
+  stop: { type: Number, required: true },
+  target: { type: Number, required: true },
+  indicators: { type: Schema.Types.Mixed, required: true },
+  reason: { type: String, enum: ["SIGNAL", "STOP", "TARGET", "EMERGENCY"], required: true },
+  realizedPnl: { type: Number, default: null },
+  position: { type: Schema.Types.Mixed, default: null },
+}, { collection: "execution_events", strict: "throw", versionKey: false });
+
+PaperEventSchema.index({ botName: 1, network: 1, eventId: 1 }, { unique: true });
+PaperEventSchema.index({ botName: 1, network: 1, tradeId: 1, type: 1 }, { unique: true });
+PaperEventSchema.index({ botName: 1, network: 1, type: 1, _id: -1 });

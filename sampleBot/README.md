@@ -1,0 +1,402 @@
+# SampleBot
+
+NestJS Hyperliquid native USDC perpetual strategy, defaulting to BTC, based on the
+[implementation plan](./PIANO_IMPLEMENTAZIONE.md).
+The configured Hyperliquid network selects where IOC entries and native
+stop-loss/take-profit orders are sent. Play starts exchange execution and Stop
+prevents new entries while existing positions remain protected and reconciled.
+Execution starts paused after every bot restart. Trading requires a configured
+API-agent key held only by the bot process. The dashboard displays current
+exchange market/account data while its configuration page is open.
+
+## Desired configuration and initialization simulation
+
+The installed strategy catalog is available at
+`GET /bots/:name/strategy/catalog` on the bot API (port `3000` by default).
+It also appears in the shared bot record as `availableStrategies`, with the
+JSON Schema parameter descriptor, descriptor hash, package/implementation/schema
+versions, and explicit compatibility issues. `capabilities` contains the
+venue-verified instrument, exchange execution model, permitted directions, supported
+candle streams, funding support, strategy-exit support, and protection support.
+An unverified or incompatible instrument stays visible but cannot open entries.
+
+Saved desired `settings.strategyParameters` uses the canonical six fields
+`fastPeriod`, `slowPeriod`, `signalPeriod`, `atrPeriod`, `trendTimeframe: "15m"`,
+and `entryTimeframe: "5m"`, alongside `settings.strategyDescriptorHash`.
+Startup explicitly migrates legacy four-field `settings.strategy` records.
+That legacy object remains a matching mirror for the strategy adapter.
+Unknown IDs, stale descriptor hashes, invalid parameters, and mismatched mirrors
+fail startup rather than silently reverting to defaults. The startup snapshot
+`activeStrategyConfiguration` is separate from editable desired settings.
+
+With the strategy stopped, call
+`POST /bots/:name/strategy/initialization` with **no request body**. The handler
+accepts only this process's configured bot identity and reads desired settings
+freshly from MongoDB. It verifies the installed descriptor and the current
+network/market metadata, reads authoritative execution-journal state, and loads
+the required closed history through the shared cache, filling missing ranges
+and refreshing recent candles from Hyperliquid. An open position blocks this
+simulation; it never assumes that a nonempty journal is flat.
+
+The reproducibility baseline remains **200 trend candles at 15m and 120 entry
+candles at 5m**, with the library's SMA EMA seed and Wilder ATR seed. The
+experimental 400/210 profile is not used. Histories must be ordered, gap-free,
+valid OHLC, and current at the explicit post-fetch cutoff. Exchange inclusive
+close timestamps become exclusive timestamps; observation timestamps reflect
+the actual fetch completion, never a fabricated historical observation.
+Missing, stale, malformed, or gappy histories are blocked, not filled.
+
+The bounded JSON response and latest `strategyInitialization` record contain
+`botName`, `mode: "simulation"`, `status` (`ready`, `warming_up`, or `blocked`),
+`strategyId`, parameter/descriptor hashes, `settingsHash` (SHA-256 of recursively
+key-sorted JSON for the entire original desired settings), `network`, `market`, `asOf`,
+`completedAt`, requirements, per-stream counts/bounds, optional candidate
+`state`/`issues`/`missing`, `nextEligibleCloseTime`, and `ordersSubmitted: 0`.
+Times are epoch milliseconds. A simulation `ready` result is **not active
+readiness**, an activated state, or a durable checkpoint. No orders, trades,
+or journal mutations are produced. Results cannot overwrite a changed
+desired configuration, restarted process record, or resumed strategy.
+Snapshot-guarded migration and report writes use the raw MongoDB collection
+API: Mongoose's embedded-document casting can reorder legacy BSON keys and
+make an unchanged settings snapshot fail equality. These writes preserve the
+original snapshot filter and never replace unrelated settings.
+Controllers should proxy only their fixed configured bot API URL, not a
+user-supplied bot URL.
+
+## Shared candle cache
+
+Closed Hyperliquid candles are persisted in the regular MongoDB
+`market_candles` collection. Live entry evaluation, read-only monitoring,
+initialization simulations, and `market:check` use the same cache-first history
+provider. Instruments are isolated by venue, network, product, and canonical
+exchange identifier, with timeframe and price source forming the stream key.
+A unique index additionally includes candle open time. No collection per
+instrument or separate time-series database is required.
+
+Each request reads the exact closed window, downloads missing contiguous ranges,
+and re-fetches the latest two closed candles to detect exchange revisions.
+Monitor resyncs explicitly refresh the full window, preserving recovery after
+a detected revision or processing gap.
+Only validated, ordered, gap-free windows are returned. Source observation
+timestamps and content revisions are preserved when older candles are read from
+the cache; a cache read is not a new exchange observation. Concurrent downloads
+cannot replace a candle with an observation from an earlier-started request.
+Quotes remain live and retain their existing freshness checks.
+
+The shared `market_data_consumers` collection holds renewable five-minute leases.
+Active process requirements are renewed every minute, including while paused;
+simulation requests create bounded leases for their desired configuration.
+History requirements come from the strategy's declared minimum/warmup bars.
+The qualified 200/120 baseline remains unchanged. Read-only spot history keeps
+that baseline and never enables spot execution.
+
+Retention is `(requiredBars + max(2, ceil(requiredBars * 0.1))) * timeframe`
+plus a one-hour grace period, measured from each candle's exclusive close time.
+Baseline retention is **56 hours for 15m** and **12 hours for 5m**. The largest
+live consumer requirement wins, and larger requirements extend existing candle
+expiration before reading/backfilling a larger window. Existing longer
+expirations are never shortened; expired consumer leases stop influencing new
+extensions. Both collections have `expiresAt` BSON Date TTL indexes with
+`expireAfterSeconds: 0`. Cleanup is asynchronous, so reads explicitly exclude
+logically expired candles.
+Lease renewal does not revive already expired candles; those must be downloaded
+again if requested.
+
+Cache/index/database errors block history-dependent evaluations or simulation
+readiness; there is no silent exchange-only fallback. Lease-renewal errors are
+logged and retried on the next renewal; each history request must successfully
+renew its own lease. Existing position reconciliation does not require candles.
+Simulation cache writes do not activate candidate state or mutate the execution
+journal. This rolling cache is not an audit or backtesting archive.
+
+Run `npm test` for unit coverage and
+`npm run build && node --test test/candle-cache.integration.mjs` for the real
+MongoDB cache/index/lease integration test. The latter requires MongoDB at
+`127.0.0.1:27017` and creates/removes only its own uniquely named test database.
+
+## Run locally
+
+Requires Node.js >= 22.12, npm, and a MongoDB instance (Docker Compose is
+provided). From `sampleBot/`, install the root npm workspace before starting
+the bot:
+
+```sh
+cd ..
+npm ci
+cd sampleBot
+```
+
+The checked-in [.env.example](./.env.example) selects **testnet**.
+It contains public addresses only. Never put an agent private key in a tracked
+file or pass it on the command line.
+
+```sh
+cp .env.example .env
+docker compose up -d mongo
+npm run start:dev
+```
+
+If MongoDB is already running at `127.0.0.1:27017`, skip the Compose command.
+The server does not start without MongoDB. `@nestjs/config` loads `.env` from
+the bot's working directory at startup (and for `market:check` and
+`testnet:check`). Its dotenv loader uses process-environment values in
+preference to values in `.env`, so deployment secrets can override the file.
+`.env` and `.env.*` are already excluded in [.gitignore](./.gitignore), apart
+from the public template `.env.example`. The
+`MONGODB_URI`, `PORT`, bot names, `MARKET`, `PAPER_CAPITAL_USD`, network, public
+addresses, and strategy/risk parameters are validated at startup. The agent private key
+is not needed for market observation, but is required to start order execution. To run the signed connectivity check,
+set `HYPERLIQUID_AGENT_PRIVATE_KEY=0x...` in your local, ignored `.env` file
+(uncomment the template line), or provide the variable in the process
+environment at deploy time. Never put it in `.env.example`, a tracked file,
+the Docker image, or a log. Execution records are isolated by bot name and
+network in the shared journal.
+
+`HYPERLIQUID_NETWORK` is `mainnet` by default if unset, preserving existing
+deployments. With `testnet`, the Info client reads
+`https://api.hyperliquid-testnet.xyz/info`; with `mainnet`, it reads
+`https://api.hyperliquid.xyz/info`. Testnet requires the full public
+`HYPERLIQUID_ACCOUNT_ADDRESS` and authorized
+`HYPERLIQUID_AGENT_ADDRESS` (not the agent's address for account info). For
+mainnet execution, configure the main account and its authorized API-agent
+address in the same way. The configured network selects both market-data and
+exchange-order endpoints; use testnet first and verify all credentials before
+choosing mainnet.
+
+## Verify testnet access
+
+Run `npm run market:check` to verify the saved selected market's metadata, 200 closed 15-minute
+candles, 120 closed 5-minute candles, and the best bid/ask on the selected
+network. In spot context it observes the selected USDC pair instead of a
+perpetual. This command requires MongoDB but **not** the private key. It uses
+normal startup registration (including the paused-on-start reset), so run it
+only when no other process is executing this bot.
+
+To confirm that the authorized agent key matches its public address and can
+sign on testnet, add it to your ignored `.env` (or supply it using your
+deployment secret manager), then run:
+
+```sh
+npm run testnet:check
+```
+
+This check does **not** connect to MongoDB. It queries the testnet
+`clearinghouseState` for the main account and submits one signed `noop` action
+with the agent wallet. A noop places no order, but consumes an exchange nonce.
+If the agent is unauthorized, the API responds with an error; zero balances
+are not considered a connection failure. The command prints only public
+addresses and a success marker, never the private key. A missing/mismatched
+key, invalid network configuration, or API failure causes a nonzero exit.
+The bot submits strategy orders only while Play is enabled; it signs those
+orders with the configured agent key and sends them to the selected network.
+At startup it checks whether the local key matches the configured API-agent
+address and registers only public wallet metadata and a `configured` or
+`missing_key` status for the controller. A mismatched key prevents startup.
+The dashboard does not claim that this local check establishes current
+authorization on Hyperliquid; use `testnet:check` for a signed check.
+The strategy applies configured leverage with Hyperliquid `isCross: false`;
+there is no Cross/Isolated selector. Isolated mode limits shared cross-margin
+exposure, but stop orders, position sizing, and monitoring are still required.
+Stop prevents new entries while the bot continues managing and reconciling
+existing positions.
+
+## Registration and controller
+
+On startup, `BOT_NAME` (default `sampleBot`) identifies the bot internally in
+the shared MongoDB `bots` collection. `BOT_DISPLAY_NAME` (default
+`hyperliquidBot`) sets its user-facing name without changing that internal ID
+or existing settings. The detail page subtitle shows the assigned strategy, or
+`uninitialized` when no available strategy is assigned. The card and detail
+page show the network-specific
+description from [`src/bots/bot-description.ts`](./src/bots/bot-description.ts),
+settings snapshot, and heartbeat. `startedAt` is reset on restart;
+`lastSeenAt` updates every five seconds. Existing controller-edited settings
+take precedence over `.env` values on subsequent restarts. Restart the bot
+to apply configuration or description changes. The strategy supports selected
+native Hyperliquid USDC perpetuals; USDC spot pairs are available for read-only
+observation. The strategy starts paused on every restart. Stop prevents new
+entries but continues reconciling open exchange positions and protective orders.
+The controller must verify the selected market against Hyperliquid metadata
+and reads only that account segment's available balances from the Info API.
+Strategy allocation is an editable maximum, not an exchange reservation;
+entries are blocked when current available collateral is insufficient. Changing
+the allocation while stopped requires a restart before Play is allowed again.
+New bots start in `perpetual` context by default. Older records without an explicit
+`operationContext` remain `perpetual` to avoid silently reinterpreting an
+existing execution journal.
+The bot publishes its code-owned `availableStrategies` catalogue in the same
+record at every startup. Its current strategy is `ema-atr-pullback` (EMA / ATR
+pullback), supported in `perpetual` context only. Its signal rules and
+indicators come from the private
+[`@algo-trading/strategies`](../strategies/) package; risk and exchange execution
+remain bot-owned. The selected
+`settings.strategyId` is persisted alongside the existing `settings.strategy`
+EMA/ATR parameters; older records without an ID are migrated to
+`ema-atr-pullback` at startup. An unknown saved ID prevents startup instead of
+silently running a different strategy. The registry selects the saved strategy
+before execution begins; selecting a new ID in
+settings takes effect after a restart. Registration refreshes the catalogue
+and pause state but preserves all other existing settings.
+The dropdown under Edit settings lists only strategies installed in the bot;
+currently EMA / ATR pullback is the sole option. `STRATEGY_ID` in `.env` selects
+the initial strategy for a new bot and is validated against that catalog.
+Saved MongoDB settings take precedence on later restarts. Adding another
+strategy requires implementing and installing its bot adapter before it can
+appear in the list; an unrecognized ID never selects a fallback.
+The controller can select `spot` while the strategy is stopped and no exchange
+position is open. Restart after a context switch. Spot mode reads spot account
+fees but does not start the perpetual monitor or execute the perpetual strategy;
+spot order execution is not implemented. The controller independently reads
+current spot market/account data. There is no background spot candle/book
+monitor in the bot; `market:check` performs a one-off read of the selected spot
+pair using the adapter. Existing execution events and the allocation are
+preserved when switching context. Perpetual funding shown by the controller is
+observational and is not included in realized P&L. The bot applies configured
+leverage in isolated mode (`isCross: false`); margin mode is not user-configurable.
+
+### Market selection contract
+
+`MARKET` defaults to `BTC` for new registrations. It accepts a bounded
+identifier (1–64 characters): an alphanumeric-leading symbol using letters,
+digits, `.`, `_`, or `-`; a symbol followed by `/USDC`; or a spot pair identifier
+such as `@107`. Syntax validation does not imply availability on the selected
+network. Native perpetual selection uses the exact metadata **base symbol**
+(for example `ETH`, `SOL`, or `kPEPE`), not a pair or a builder DEX prefix.
+Only native USDC perpetuals are supported; no HIP-3 or alternate collateral
+behavior is added.
+
+For spot, the controller should save the exact, unambiguous base token name
+from a USDC pair, such as `UETH`. A base name must resolve to exactly one
+USDC pair; ambiguous or unavailable names fail closed. Explicit `/USDC` and
+`@index` identifiers are also accepted by the bot. The legacy `BTC` and
+`BTC/USDC` aliases resolve to `UBTC/USDC` on mainnet and `BTC/USDC` on testnet.
+Other names are not automatically rewritten.
+
+Save `settings.market` and `settings.operationContext` together while stopped
+and with no open exchange position, and set `allocationPendingRestart=true` in
+the same controller update. Restart before Play. The bot restores saved
+settings before its adapter/monitor choose a market; it does not hot-switch
+to controller edits. Persisted settings mismatches or a pending restart block
+new entries, including entries whose data requests were already in flight.
+New orders always require Play, matching applied settings, and a configured API
+agent. The permission check is repeated inside the execution queue after
+journal replay, including for direct `open()` calls. It is not a distributed transaction
+with controller edits, so pause before editing and run one bot process only.
+For a strict concurrent switch-versus-entry guarantee, the controller update
+and bot journal append need a shared atomic lock/transaction protocol. A paused
+and no-open-position check alone cannot eliminate the interval between the last
+permission read and the append. Do not run manual steps concurrently with settings
+changes or another bot process.
+Exchange positions whose market differs from the running selection are not
+managed automatically. Restore the position's original selection and reconcile
+the account manually; never delete or relabel execution events to make a switch
+succeed.
+
+On startup the bot reads the main account's current selected-context taker rate
+from the public `userFees` Info API and fails startup if that rate cannot be
+read or validated. No private key is needed for this read. `FEE_BPS` is an
+environment default when there is no linked account. The controller displays
+current account taker and maker rates; execution P&L uses actual fill prices and
+fees. `SLIPPAGE_BPS` sets the maximum price deviation for IOC orders; it does
+not guarantee execution or cap losses during a market gap.
+
+## Market data and monitor
+
+The adapter reads Hyperliquid's [Info API](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint).
+It checks that the selected perpetual exists in native metadata, is not delisted,
+and has valid `szDecimals` (an integer from 0 to 8). Spot observation resolves
+the selected USDC pair and validates base-token precision (0 to 8). It rejects missing or unclosed candles,
+invalid OHLC, crossed/stale order books, and discontinuous history. Timeout
+and quote age default to ten seconds; HTTP 429 gets at most two retries.
+Respect the [REST rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).
+`getClosedCandles(interval, count)` supports incremental updates; `getTopOfBook()`
+provides the current bid/ask.
+
+The controller fetches the selected market's current price, funding (for
+perpetuals), fees, and account balances when its configuration page is open.
+It refreshes that snapshot every 30 seconds while the bot is online and pauses
+refreshing when the bot goes offline, the browser tab is in the background, or
+the page is closed. The dashboard refresh is read-only and never writes
+execution events. The bot's exchange strategy reads market data independently
+while running. The legacy
+`MARKET_MONITOR_INTERVAL_MS` setting controls the runner's position-check
+cadence; dashboard refreshes use their own 30-second interval.
+
+## Exchange execution
+
+`npm run strategy:step` performs one non-entry evaluation; new orders still
+require Play and the bot's persisted enabled state. The controller Play action
+runs the strategy at candle intervals. Stop blocks new entries while the bot
+continues checking and reconciling any open exchange position.
+
+For a signal, the previous 5-minute candle must touch its EMA, and the
+current closed candle must break its high/low in the direction of the
+15-minute EMA trend. EMA uses an SMA seed and ATR uses Wilder smoothing.
+Incomplete or stale series do not produce trades. Signal IDs are stable by
+market, candle, and direction.
+
+Sizing limits estimated stop risk to 0.25% of the allocated capital, accounts
+for configured leverage and estimated fees, and rounds quantity down to the
+verified asset's `szDecimals`. The entry is a price-protected IOC order; the
+price limit uses `SLIPPAGE_BPS`. The bot reads current account availability
+using the account abstraction selected in Hyperliquid. Unified Account USDC
+availability respects both holds and maintenance limits.
+BTC retains its five-decimal sizing. Quotes carry verified market/precision
+metadata; only legacy BTC quotes may omit precision (falling back to five).
+Non-BTC quotes without valid precision cannot open a position.
+Limits include one position,
+four entries per UTC day, a 1% realized daily loss cap, and a two-candle
+cooldown. The stop is 1.2 ATR away; the target is 1.5 times that distance.
+After a fill, the bot immediately installs exchange-native market stop-loss and
+take-profit orders. Fill quantity, average price, fees, and realized P&L are
+read from Hyperliquid; partial entry fills are protected at their actual filled
+size. IOC orders may be unfilled, partially filled, or rejected, and market
+gaps can exceed the estimated stop risk. Isolated margin is configured with
+`isCross: false`; it does not remove liquidation or gap risk. Defaults are
+configurable and validated.
+
+Immutable `execution_events` OPEN/CLOSE entries contain observed quotes,
+actual exchange fills and fees, resulting position/balance, indicators, reason,
+and realized P&L. Events are isolated by bot and network. State is rebuilt from
+events after restart. If MongoDB or the journal is inconsistent, the operation
+fails rather than claiming a fill. Run only one bot process per bot and network
+because execution locking is process-local.
+`signal_decisions` records deduplicated NO_SIGNAL and REJECTED evaluations;
+failed persistence is reported rather than silently ignored.
+
+If an entry fill cannot be reconciled, its OPEN event cannot be persisted, or
+exchange protection placement fails, the bot attempts a reduce-only emergency
+close and verifies the resulting exchange position before reporting recovery.
+It records an `EMERGENCY` close when the exchange and journal state can be
+reconciled. A partially filled protective order that leaves an open position,
+an exchange position that differs from the expected size, or a journal outage
+can still require manual reconciliation; the bot fails explicitly instead of
+assuming the position is flat. Recovery is not crash-proof. After a process
+crash or persistent journal outage, inspect the exchange position, open
+protective orders, and journal together before restarting or pressing Play.
+
+## Status and tests
+
+Read-only HTTP endpoints are available when the NestJS server is running:
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /health` | MongoDB connection and execution journal consistency |
+| `GET /status` | Allocated balance, exchange position, trade count, market and network |
+| `GET /journal?limit=50&before=<cursor>` | OPEN/CLOSE events, optionally filtered by `tradeId` |
+| `GET /trades?limit=50&before=<cursor>` | Completed CLOSE events |
+| `GET /performance?date=YYYY-MM-DD` | UTC daily entries/exits, realized P&L, wins/losses |
+| `GET /signals/decisions?limit=50&before=<cursor>` | No-signal and rejected evaluations |
+| `GET /signals/rejected?limit=50&before=<cursor>` | Rejected evaluations only |
+
+Pagination returns `items` and `nextCursor`; limit is 1-100. Date defaults
+to today UTC. `currentBalance` is allocated capital adjusted by journaled
+exchange fees and realized P&L, not historical
+balance for the requested day. `/health` and `/status` return HTTP 503 if
+MongoDB is disconnected; neither guarantees that future Hyperliquid
+requests will succeed.
+
+Use `npm run build`, `npm run typecheck`, and `npm test` for the build,
+type check, and unit tests. `npm run test:integration` uses a temporary
+MongoDB database for integration tests. Stop the provided MongoDB with
+`docker compose down` (the volume retains data).
