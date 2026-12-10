@@ -194,6 +194,18 @@ address and registers only public wallet metadata and a `configured` or
 `missing_key` status for the controller. A mismatched key prevents startup.
 The dashboard does not claim that this local check establishes current
 authorization on Hyperliquid; use `testnet:check` for a signed check.
+
+### Order API probe
+
+`npm run testnet:roundtrip -- --confirm` exercises the real order endpoints
+with the same adapter the strategy uses: set isolated leverage, submit a
+minimum-size protected IOC entry, read the fills, verify the exchange
+position, place stop/target triggers, close reduce-only, and confirm the
+account is flat. It never writes to the execution journal, so it cannot
+pollute strategy state or limits. Without `--confirm` it is a dry run. Run it
+only on testnet and only while Play is off. Hyperliquid cancels reduce-only
+triggers when the position closes, so the probe reports that cancel as
+`skipped` rather than an error.
 The strategy applies configured leverage with Hyperliquid `isCross: false`;
 there is no Cross/Isolated selector. Isolated mode limits shared cross-margin
 exposure, but stop orders, position sizing, and monitoring are still required.

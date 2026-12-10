@@ -11,6 +11,7 @@
     "start:prod": "node dist/main.js",
     "market:check": "npm run build && node dist/market-data/check-market.js",
     "testnet:check": "npm run build && node dist/market-data/check-testnet.js",
+    "testnet:roundtrip": "npm run build && node dist/paper-execution/testnet-roundtrip.js",
     "strategy:step": "npm run build && node dist/paper-execution/run-step.js",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:integration": "npm run build && node --test test/*.integration.mjs",
