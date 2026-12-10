@@ -1,0 +1,90 @@
+.success {
+  color: #146c43;
+}
+
+.error {
+  color: #ad2929;
+}
+
+@media (max-width: 600px) {
+  main {
+    padding: 36px 18px 56px;
+  }
+
+  .connection-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bot-registry {
+    margin-top: 32px;
+  }
+
+  .bot-registry__heading {
+    align-items: flex-start;
+  }
+
+  .bot-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .configuration-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 20px;
+  }
+
+  .configuration-header .strategy-controls {
+    flex-basis: 100%;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .configuration-header__actions {
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .configuration-header .bot-card__icon {
+    flex-basis: 56px;
+    width: 56px;
+    height: 56px;
+    border-radius: 15px;
+  }
+
+  .configuration-header .bot-card__icon img {
+    width: 36px;
+    height: 36px;
+  }
+
+  .configuration-header h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .configuration-overview,
+  .configuration-details {
+    grid-template-columns: 1fr;
+  }
+
+  .asset-exposure__capital {
+    margin-top: 16px;
+  }
+
+  .settings-card {
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-card,
+  .bot-heartbeat.is-online .bot-heartbeat__dot {
+    transition: none;
+    animation: none;
+  }
+}

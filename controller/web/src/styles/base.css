@@ -1,0 +1,41 @@
+main {
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  padding: 56px 32px 80px;
+  box-sizing: border-box;
+}
+
+header {
+  margin-bottom: 32px;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.connection-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 22px;
+  box-shadow: 0 4px 16px rgb(15 23 42 / 3%);
+}
+
+.connection-card h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.connection-card p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+

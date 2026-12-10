@@ -2,143 +2,19 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import botIcon from './assets/bot-icon.svg'
-import { isBotConfiguration, type BotConfiguration, type BotSettings, type StrategyDefinition } from './bot.types'
 import StrategyControls from './StrategyControls'
 import BotHeartbeat from './BotHeartbeat'
-import InlineSettingEditor from './InlineSettingEditor'
 import StrategyParameterSettings from './StrategyParameterSettings'
 import StrategyInitializationPanel from './StrategyInitializationPanel'
 import { getBotConfiguration, type SettingId } from './settings-fields'
 import MarketPicker from './MarketPicker'
 import { getMarketAccount } from './market-account'
 import { getAgentValidity } from './agent-validity'
-import { botConfigurationSubtitle, buildCapitalDetails, buildMarketDetails, currency, decimal } from './market-context'
+import { botConfigurationSubtitle, buildCapitalDetails, buildMarketDetails, currency } from './market-context'
 
-interface Setting {
-  id: SettingId;
-  label: string;
-  value: string;
-  description: string;
-}
-
-interface SettingGroup {
-  id: string;
-  title: string;
-  settings: Setting[];
-}
-
-async function switchContext(name: string, kind: 'spot' | 'perpetual'): Promise<BotConfiguration> {
-  const response = await fetch(`/api/bots/${encodeURIComponent(name)}/operation-context`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind }),
-  })
-  if (!response.ok) {
-    const body: unknown = await response.json()
-    if (typeof body === 'object' && body !== null && 'message' in body &&
-      typeof body.message === 'string') throw new Error(body.message)
-    throw new Error(`Server responded with HTTP ${response.status}`)
-  }
-  const body: unknown = await response.json()
-  if (!isBotConfiguration(body, name) || body.operationContext !== kind) {
-    throw new Error('Invalid operation context response')
-  }
-  return body
-}
-
-function percentage(value: number): string {
-  return `${decimal(value * 100)}%`
-}
-
-function buildSettingGroups(
-  settings: BotSettings, availableStrategies: StrategyDefinition[],
-): SettingGroup[] {
-  const kind = settings.operationContext
-  const selectedStrategy = availableStrategies.find((strategy) => strategy.id === settings.strategyId)
-  const strategyGroup: SettingGroup = {
-    id: 'strategy',
-    title: 'Strategy',
-    settings: [
-      {
-        id: 'strategyId',
-        label: 'Selected strategy',
-        value: selectedStrategy?.label ?? `Unknown strategy (${settings.strategyId})`,
-        description: selectedStrategy?.description ?? 'Restart the bot to refresh available strategies.',
-      },
-    ],
-  }
-  const allocationGroup: SettingGroup = {
-    id: 'allocation',
-    title: 'Strategy allocation',
-    settings: [
-      {
-        id: 'paperCapitalUsd',
-        label: 'Allocated capital',
-        value: currency(settings.paperCapitalUsd),
-        description: 'Maximum USDC allocation reserved for this strategy.',
-      },
-      ...(kind === 'perpetual' ? [{
-        id: 'leverage' as const,
-        label: 'Isolated leverage',
-        value: `${settings.leverage}x`,
-        description: 'Perpetual leverage applied to the strategy allocation.',
-      }] : []),
-    ],
-  }
-  if (kind === 'spot') return [strategyGroup, allocationGroup]
-  return [
-    strategyGroup,
-    allocationGroup,
-    {
-      id: 'risk',
-      title: 'Risk',
-      settings: [
-        {
-          id: 'riskPerTrade',
-          label: 'Risk per trade',
-          value: percentage(settings.risk.riskPerTrade),
-          description: 'Share of the balance at risk on each trade.',
-        },
-        {
-          id: 'maxDailyLoss',
-          label: 'Maximum daily loss',
-          value: percentage(settings.risk.maxDailyLoss),
-          description: 'Daily limit based on starting capital.',
-        },
-        {
-          id: 'maxDailyTrades',
-          label: 'Maximum trades per day',
-          value: `${settings.risk.maxDailyTrades}`,
-          description: 'Maximum number of entries in one UTC day.',
-        },
-        {
-          id: 'cooldownCandles',
-          label: 'Cooldown after closing',
-          value: `${settings.risk.cooldownCandles} 5-minute candles`,
-          description: 'Minimum wait before considering another trade.',
-        },
-      ],
-    },
-    {
-      id: 'exits',
-      title: 'Exit rules',
-      settings: [
-        {
-          id: 'stopAtrMultiplier',
-          label: 'Stop loss',
-          value: `${decimal(settings.execution.stopAtrMultiplier)} × ATR`,
-          description: 'Stop distance relative to volatility.',
-        },
-        {
-          id: 'targetRMultiplier',
-          label: 'Profit target',
-          value: `${decimal(settings.execution.targetRMultiplier)}R`,
-          description: 'Target expressed as a multiple of risk.',
-        },
-      ],
-    },
-  ]
-}
+import SettingRows from './SettingRows'
+import { buildSettingGroups } from './setting-groups'
+import { switchContext } from './configuration-page-api'
 
 function BotConfigurationPage() {
   const { botName } = useParams<{ botName: string }>()
@@ -411,38 +287,21 @@ function BotConfigurationPage() {
                     <h2 id="settings-strategy">Signal logic</h2>
                     <div className="setting-subgroup">
                       <h3>{group.title}</h3>
-                      <dl>
-                        {group.settings.map((setting) => (
-                          <div className={`setting-row${editing === setting.id ? ' setting-row--editing' : ''}`} key={setting.id}>
-                            <dt><span>{setting.label}</span><small>{setting.description}</small></dt>
-                            <dd>
-                              {editing === setting.id && configuration.data.settings ? (
-                                <InlineSettingEditor
-                                  key={`${configuration.data.name}-${setting.id}`}
-                                  botName={configuration.data.name}
-                                  field={setting.id}
-                                  label={setting.label}
-                                  settings={configuration.data.settings}
-                                  availableStrategies={configuration.data.availableStrategies}
-                                  onClose={() => setEditing(null)}
-                                  onSaved={() => { setEditing(null); setSaved(true) }}
-                                />
-                              ) : (
-                                <button className="setting-value-button" type="button"
-                                  aria-label={`Edit ${setting.label}`}
-                                  disabled={editing !== null || parameterEditing !== null || contextMutation.isPending ||
-                                    (setting.id === 'strategyId' && (configuration.data.strategyEnabled ||
-                                      configuration.data.operationContext === 'spot'))}
-                                  title={setting.id === 'strategyId' && configuration.data.strategyEnabled
-                                    ? 'Pause the strategy before changing strategies' : 'Click to edit'}
-                                  onClick={() => { setSaved(false); setChoosingMarket(false); setEditing(setting.id) }}>
-                                  {setting.value}
-                                </button>
-                              )}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
+                      <SettingRows
+                        botName={configuration.data.name}
+                        settings={configuration.data.settings!}
+                        availableStrategies={configuration.data.availableStrategies}
+                        items={group.settings}
+                        editing={editing}
+                        disabled={editing !== null || parameterEditing !== null || contextMutation.isPending}
+                        fieldDisabled={(setting) => setting.id === 'strategyId' &&
+                          (configuration.data.strategyEnabled || configuration.data.operationContext === 'spot')}
+                        fieldTitle={(setting) => setting.id === 'strategyId' && configuration.data.strategyEnabled
+                          ? 'Pause the strategy before changing strategies' : 'Click to edit'}
+                        onEdit={(id) => { setSaved(false); setChoosingMarket(false); setEditing(id) }}
+                        onClose={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); setSaved(true) }}
+                      />
                       <StrategyParameterSettings configuration={configuration.data} editing={parameterEditing}
                         disabled={editing !== null || contextMutation.isPending}
                         onEdit={(field) => {
@@ -460,35 +319,17 @@ function BotConfigurationPage() {
                   ) : groups.filter((group) => group.id === 'risk' || group.id === 'exits').map((group) => (
                     <div className="setting-subgroup" key={group.id}>
                       <h3>{group.id === 'risk' ? 'Money management' : group.title}</h3>
-                      <dl>
-                        {group.settings.map((setting) => (
-                          <div className={`setting-row${editing === setting.id ? ' setting-row--editing' : ''}`} key={setting.id}>
-                            <dt><span>{setting.label}</span><small>{setting.description}</small></dt>
-                            <dd>
-                              {editing === setting.id && configuration.data.settings ? (
-                                <InlineSettingEditor
-                                  key={`${configuration.data.name}-${setting.id}`}
-                                  botName={configuration.data.name}
-                                  field={setting.id}
-                                  label={setting.label}
-                                  settings={configuration.data.settings}
-                                  availableStrategies={configuration.data.availableStrategies}
-                                  onClose={() => setEditing(null)}
-                                  onSaved={() => { setEditing(null); setSaved(true) }}
-                                />
-                              ) : (
-                                <button className="setting-value-button" type="button"
-                                  aria-label={`Edit ${setting.label}`}
-                                  disabled={editing !== null || parameterEditing !== null || contextMutation.isPending}
-                                  title="Click to edit"
-                                  onClick={() => { setSaved(false); setChoosingMarket(false); setEditing(setting.id) }}>
-                                  {setting.value}
-                                </button>
-                              )}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
+                      <SettingRows
+                        botName={configuration.data.name}
+                        settings={configuration.data.settings!}
+                        availableStrategies={configuration.data.availableStrategies}
+                        items={group.settings}
+                        editing={editing}
+                        disabled={editing !== null || parameterEditing !== null || contextMutation.isPending}
+                        onEdit={(id) => { setSaved(false); setChoosingMarket(false); setEditing(id) }}
+                        onClose={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); setSaved(true) }}
+                      />
                     </div>
                   ))}
                 </section>
@@ -499,33 +340,17 @@ function BotConfigurationPage() {
                   <div className="allocation-performance__settings">
                     <div className="setting-subgroup">
                       <h3>{group.title}</h3>
-                      <dl>{group.settings.map((setting) => (
-                        <div className={`setting-row${editing === setting.id ? ' setting-row--editing' : ''}`} key={setting.id}>
-                          <dt><span>{setting.label}</span><small>{setting.description}</small></dt>
-                          <dd>
-                            {editing === setting.id && configuration.data.settings ? (
-                              <InlineSettingEditor
-                                key={`${configuration.data.name}-${setting.id}`}
-                                botName={configuration.data.name}
-                                field={setting.id}
-                                label={setting.label}
-                                settings={configuration.data.settings}
-                                availableStrategies={configuration.data.availableStrategies}
-                                onClose={() => setEditing(null)}
-                                onSaved={() => { setEditing(null); setSaved(true) }}
-                              />
-                            ) : (
-                              <button className="setting-value-button" type="button"
-                                aria-label={`Edit ${setting.label}`}
-                                disabled={editing !== null || parameterEditing !== null || contextMutation.isPending}
-                                title="Click to edit"
-                                onClick={() => { setSaved(false); setChoosingMarket(false); setEditing(setting.id) }}>
-                                {setting.value}
-                              </button>
-                            )}
-                          </dd>
-                        </div>
-                      ))}</dl>
+                      <SettingRows
+                        botName={configuration.data.name}
+                        settings={configuration.data.settings!}
+                        availableStrategies={configuration.data.availableStrategies}
+                        items={group.settings}
+                        editing={editing}
+                        disabled={editing !== null || parameterEditing !== null || contextMutation.isPending}
+                        onEdit={(id) => { setSaved(false); setChoosingMarket(false); setEditing(id) }}
+                        onClose={() => setEditing(null)}
+                        onSaved={() => { setEditing(null); setSaved(true) }}
+                      />
                     </div>
                     <div className="setting-subgroup">
                       <h3>Current Hyperliquid position</h3>

@@ -1,0 +1,45 @@
+import { MongoClient } from 'mongodb';
+import type { BotDocument } from './bot-types.js';
+
+export interface ExecutionEventDocument {
+  realizedPnl: number | null;
+  type: 'OPEN' | 'CLOSE';
+}
+
+/**
+ * Owns the raw MongoDB connection used by the controller. Keeping the client
+ * here leaves `BotsService` focused on validation and orchestration, and lets
+ * tests keep stubbing `MongoClient.prototype.db`.
+ */
+export class BotsRepository {
+  private readonly client = new MongoClient(
+    process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017/samplebot',
+    { serverSelectionTimeoutMS: 5000 },
+  );
+
+  database() {
+    return this.client.db();
+  }
+
+  bots() {
+    return this.database().collection<BotDocument>('bots');
+  }
+
+  executionEvents() {
+    return this.database().collection<ExecutionEventDocument>('execution_events');
+  }
+
+  async hasOpenExecution(botName: string, network: 'mainnet' | 'testnet'): Promise<boolean> {
+    const latest = await this.database()
+      .collection<{ type: 'OPEN' | 'CLOSE' }>('execution_events')
+      .findOne(
+        { botName, network },
+        { sort: { timestamp: -1, _id: -1 }, projection: { _id: 0, type: 1 } },
+      );
+    return latest?.type === 'OPEN';
+  }
+
+  async close(): Promise<void> {
+    await this.client.close();
+  }
+}
