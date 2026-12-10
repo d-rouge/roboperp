@@ -10,7 +10,7 @@ const settings = {
   execution: { stopAtrMultiplier: 1.2, targetRMultiplier: 1.5, feeBps: 4.5, slippageBps: 2 },
 }
 const configuration = {
-  name: 'sampleBot', displayName: 'hyperliquidBot', settings,
+  name: 'sampleBot', displayName: 'RoboPerp', settings,
   description: null, apiWallet: null, strategyEnabled: false, allocationPendingRestart: false,
   online: true, startedAt: null, operationContext: 'perpetual',
   availableStrategies: [{

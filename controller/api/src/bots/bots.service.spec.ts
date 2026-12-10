@@ -28,7 +28,7 @@ describe('BotsService uptime', () => {
       findOne: vi.fn(async () => bot),
       findOneAndUpdate: vi.fn(async () => bot),
     };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), { collection: () => collection });
     });
 
@@ -63,7 +63,7 @@ describe('BotsService uptime', () => {
       const findOne = vi.fn(async () => ({
         network: 'testnet', apiWallet: { accountAddress, agentAddress, privateKey: 'not-for-lookup' },
       }));
-      vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+      vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
         return Object.assign(new Db(this, 'samplebot'), { collection: () => ({ findOne }) });
       });
       const lookup = vi.spyOn(marketAccount, 'readAgentValidity').mockResolvedValue({
@@ -82,7 +82,7 @@ describe('BotsService uptime', () => {
       const findOne = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
         network: 'testnet', apiWallet: null,
       });
-      vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+      vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
         return Object.assign(new Db(this, 'samplebot'), { collection: () => ({ findOne }) });
       });
       const lookup = vi.spyOn(marketAccount, 'readAgentValidity');
@@ -95,7 +95,7 @@ describe('BotsService uptime', () => {
   });
 
   it('returns null uptime for legacy records without a startup timestamp', async () => {
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), { collection: () => ({
         find: () => ({ toArray: async () => [{ name: 'legacy', strategyEnabled: false }] }),
       }) });
@@ -147,7 +147,7 @@ describe('BotsService settings', () => {
       })),
     };
     const events = { findOne: vi.fn(async () => null) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -204,7 +204,7 @@ describe('BotsService settings', () => {
         ...bot, name: 'sampleBot', settings: { ...settings, strategyId: second.id },
       })),
     };
-    const events = { findOne: vi.fn(async () => null as { tradeId: string } | null) };
+    const events = { findOne: vi.fn(async () => null as { type?: string; tradeId: string } | null) };
     vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
@@ -247,7 +247,7 @@ describe('BotsService settings', () => {
       findOneAndUpdate: vi.fn(),
     };
     const events = { findOne: vi.fn(async () => ({ type: 'OPEN', _id: 'event' })) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -267,7 +267,7 @@ describe('BotsService settings', () => {
       findOne: vi.fn(async () => ({ settings, lastSeenAt: new Date() })),
       findOneAndUpdate: vi.fn(),
     };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), { collection: () => bots });
     });
     const service = new BotsService(marketAccount);
@@ -293,7 +293,7 @@ describe('BotsService settings', () => {
       findOneAndUpdate: vi.fn(async () => ({ ...bot, name: 'sampleBot', settings: { ...settings, paperCapitalUsd: 500 } })),
     };
     const events = { findOne: vi.fn(async () => null) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -335,7 +335,7 @@ describe('BotsService settings', () => {
       findOne: vi.fn(async () => bot),
       findOneAndUpdate: vi.fn(async () => ({ ...bot, name: 'sampleBot' })),
     };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), { collection: () => bots });
     });
     vi.spyOn(marketAccount, 'read').mockResolvedValue({
@@ -363,7 +363,7 @@ describe('BotsService settings', () => {
       findOne: vi.fn(async () => ({ allocationPendingRestart: true })),
       findOneAndUpdate: vi.fn(),
     };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), { collection: () => bots });
     });
     const service = new BotsService(marketAccount);
@@ -384,7 +384,7 @@ describe('BotsService settings', () => {
       })),
     };
     const events = { findOne: vi.fn(async () => null) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -425,7 +425,7 @@ describe('BotsService settings', () => {
       findOneAndUpdate: vi.fn(),
     };
     const events = { findOne: vi.fn(async () => ({ type: 'OPEN', tradeId: 'BTC:1:LONG' })) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -449,9 +449,9 @@ describe('BotsService settings', () => {
       apiWallet: { accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03' },
     };
     const bots = { findOne: vi.fn(async () => bot), findOneAndUpdate: vi.fn() };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
-        collection: (name: string) => name === 'bots' ? bots : { findOne: async () => null },
+        collection: (name: string) => name === 'bots' ? bots : { findOne: async (): Promise<null> => null },
       });
     });
     const lookup = vi.spyOn(marketAccount, 'read');
@@ -491,7 +491,7 @@ describe('BotsService settings', () => {
       }),
     };
     const events = { findOne: vi.fn(async () => null) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });
@@ -518,8 +518,8 @@ describe('BotsService settings', () => {
   it('rejects active, open-position, stale-context, unavailable and racing market changes', async () => {
     const bot = { name: 'sampleBot', settings, network: 'testnet', strategyEnabled: true };
     const bots = { findOne: vi.fn(async () => bot), findOneAndUpdate: vi.fn(async () => null) };
-    const events = { findOne: vi.fn(async () => null as { tradeId: string } | null) };
-    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+    const events = { findOne: vi.fn(async () => null as { type?: string; tradeId: string } | null) };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
       return Object.assign(new Db(this, 'samplebot'), {
         collection: (name: string) => name === 'bots' ? bots : events,
       });

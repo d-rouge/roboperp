@@ -37,7 +37,7 @@ const canonicalFields = (strategy) => ({
 
 const configValues = {
     BOT_NAME: "trendBot",
-    BOT_DISPLAY_NAME: "hyperliquidBot",
+    BOT_DISPLAY_NAME: "RoboPerp",
     HYPERLIQUID_NETWORK: "mainnet",
     MARKET: "BTC",
     STRATEGY_ID: DEFAULT_STRATEGY_ID,
@@ -82,7 +82,7 @@ test("registers a new bot in perpetual context by default", async () => {
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0][0], { _id: "trendBot" });
   assert.equal(calls[0][1].$set.name, "trendBot");
-  assert.equal(calls[0][1].$set.displayName, "hyperliquidBot");
+  assert.equal(calls[0][1].$set.displayName, "RoboPerp");
   assert.ok(calls[0][1].$set.lastSeenAt instanceof Date);
   assert.deepEqual(calls[0][1].$set.startedAt, calls[0][1].$set.lastSeenAt);
   assert.deepEqual(calls[0][1].$set.description, botDescription("mainnet", "perpetual"));
@@ -172,7 +172,7 @@ test("loads persisted settings and refreshes exchange fees on restart", async (t
       HYPERLIQUID_AGENT_ADDRESS: "0x0A778F4ab7546793FE6d7bD4fD321C08B7947664",
       MARKET: "BTC", PAPER_CAPITAL_USD: 10_000, MARKET_MONITOR_ENABLED: true,
       STRATEGY_ID: DEFAULT_STRATEGY_ID,
-      BOT_DISPLAY_NAME: "hyperliquidBot",
+      BOT_DISPLAY_NAME: "RoboPerp",
       MARKET_MONITOR_INTERVAL_MS: 10_000, TREND_FAST_EMA: 20, TREND_SLOW_EMA: 50,
       SIGNAL_EMA: 20, ATR_PERIOD: 14, RISK_PER_TRADE: 0.0025, MAX_DAILY_LOSS: 0.01,
       MAX_DAILY_TRADES: 4, COOLDOWN_CANDLES: 2, STOP_ATR_MULTIPLIER: 1.2,

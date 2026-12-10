@@ -56,7 +56,7 @@ function fixture(overrides = {}) {
   return { monitor, market, requests, logs };
 }
 
-test("logga quote a ogni lettura e indicatori solo all'avvio o su candele nuove", async () => {
+test("logs quotes on every read and indicators only at startup or on new candles", async () => {
   const { monitor, logs, requests } = fixture();
   await monitor.poll(now);
   const first = logs.find((item) => item.event === "indicators");
@@ -96,7 +96,7 @@ test("logga quote a ogni lettura e indicatori solo all'avvio o su candele nuove"
   assert.equal(logs.filter((item) => item.event === "indicators").length, 4);
 });
 
-test("dopo un gap reidrata gli indicatori invece di saltare candele", async () => {
+test("after a gap it rehydrates indicators instead of skipping candles", async () => {
   const { monitor, requests, logs } = fixture();
   await monitor.poll(now);
   await monitor.poll(now + 900_000);
@@ -118,7 +118,7 @@ test("monitor resync requests an authoritative full-window refresh from the hist
   assert.deepEqual(flags, [false, true]);
 });
 
-test("una revisione della candela precedente forza ricalcolo completo", async () => {
+test("a revision of the previous candle forces a full recalculation", async () => {
   const { monitor, requests, logs } = fixture({
     async getClosedCandles(interval, count, at) {
       requests.push(interval);
@@ -133,7 +133,7 @@ test("una revisione della candela precedente forza ricalcolo completo", async ()
   assert.equal(logs.filter((item) => item.event === "indicators").at(-1).phase, "resync");
 });
 
-test("errori dei dati non bloccano la lettura del book e sono segnalati", async () => {
+test("data errors do not block book reads and are reported", async () => {
   let fails = true;
   const { monitor, logs } = fixture({
     async loadInitialCandles(at) {

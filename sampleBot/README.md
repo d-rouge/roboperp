@@ -204,7 +204,7 @@ existing positions.
 
 On startup, `BOT_NAME` (default `sampleBot`) identifies the bot internally in
 the shared MongoDB `bots` collection. `BOT_DISPLAY_NAME` (default
-`hyperliquidBot`) sets its user-facing name without changing that internal ID
+`RoboPerp`) sets its user-facing name without changing that internal ID
 or existing settings. The detail page subtitle shows the assigned strategy, or
 `uninitialized` when no available strategy is assigned. The card and detail
 page show the network-specific

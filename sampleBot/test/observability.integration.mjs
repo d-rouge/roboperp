@@ -11,7 +11,7 @@ const { AppModule } = await import("../dist/app.module.js");
 const { PaperExecutionService } = await import("../dist/paper-execution/paper-execution.service.js");
 const { DecisionService } = await import("../dist/observability/decision.service.js");
 
-test("HTTP: stato, journal, trade giornalieri e segnali scartati persistenti", async () => {
+test("HTTP: status, journal, daily trades, and persisted rejected signals", async () => {
   let app;
   try {
     app = await NestFactory.create(AppModule, { logger: false });

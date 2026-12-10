@@ -37,7 +37,7 @@ function fixture() {
     findOne: vi.fn().mockResolvedValue(bot),
     findOneAndUpdate: vi.fn().mockResolvedValue(bot),
   };
-  vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function () {
+  vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
     return Object.assign(new Db(this, 'samplebot'), { collection: () => collection });
   });
   return { bot, collection, service: new BotsService(new MarketAccountService()) };

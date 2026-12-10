@@ -13,10 +13,10 @@ export function parsePage(limit?: string, before?: string): {
   const parsedLimit = limit === undefined ? 50 : Number(limit);
   if (limit !== undefined && !/^\d+$/.test(limit)
     || !Number.isSafeInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
-    throw new BadRequestException("limit deve essere un intero tra 1 e 100");
+    throw new BadRequestException("limit must be an integer between 1 and 100");
   }
   if (before !== undefined && !/^[0-9a-fA-F]{24}$/.test(before)) {
-    throw new BadRequestException("before deve essere un ObjectId valido");
+    throw new BadRequestException("before must be a valid ObjectId");
   }
   return {
     limit: parsedLimit,

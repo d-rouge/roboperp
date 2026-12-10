@@ -1,7 +1,7 @@
 {
   "name": "@controller/api",
   "version": "0.0.1",
-  "description": "API locale del controller dei bot",
+  "description": "Local controller API for registered bots",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",

@@ -253,3 +253,27 @@ npm run test:e2e
 
 The page checks controller API availability and the bot heartbeat; it does not
 measure the operational health of each bot's trading strategy.
+
+## Local access control
+
+The API binds to `127.0.0.1` and has no user accounts. Because it can start and
+stop exchange strategies, it also accepts an optional shared token:
+
+- Leave `CONTROLLER_API_TOKEN` unset for local development: every request is
+  accepted.
+- When `CONTROLLER_API_TOKEN` is set on the API, every request must send it in
+  the `x-controller-token` header. Missing or mismatched tokens get `401` with
+  `Invalid or missing controller token`.
+
+The dashboard never sees the token. The Vite dev proxy reads
+`CONTROLLER_API_TOKEN` from its own environment and adds the header, so start
+both processes with the same value:
+
+```sh
+CONTROLLER_API_TOKEN=local-secret npm run dev:api
+CONTROLLER_API_TOKEN=local-secret npm run dev:web
+```
+
+Clients that call the API directly must send the header themselves. The token is
+compared in constant time and only protects local access; it is not a substitute
+for network isolation or a reverse proxy with TLS.

@@ -45,8 +45,25 @@ npm install
 npm run build
 ```
 
+Common workspace commands:
+
+```bash
+npm run build       # strategies, bot, API, web
+npm run lint        # controller API and dashboard
+npm run typecheck   # strategies, bot, API
+npm test            # strategies, bot, API, dashboard unit tests
+npm run test:e2e    # controller API end-to-end tests
+```
+
+CI runs build, lint, tests, and end-to-end tests on Node 22 and 24. Use the
+version in [`.nvmrc`](./.nvmrc) for local development.
+
 Bot and controller instructions live in their own READMEs:
 
 - [`sampleBot/README.md`](./sampleBot/README.md)
 - [`controller/README.md`](./controller/README.md)
 - [`strategies/README.md`](./strategies/README.md)
+
+## License
+
+[MIT](./LICENSE)

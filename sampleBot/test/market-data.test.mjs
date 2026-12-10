@@ -55,7 +55,7 @@ function adapter(overrides = {}) {
   return { market: new HyperliquidMarketDataAdapter(client, config), calls };
 }
 
-test("recupera storico chiuso e quotazioni BTC perpetual", async () => {
+test("fetches closed history and BTC perpetual quotes", async () => {
   const { market, calls } = adapter();
   const { trend, signal } = await market.loadInitialCandles(now);
   assert.equal(trend.length, 200);
@@ -74,7 +74,7 @@ test("recupera storico chiuso e quotazioni BTC perpetual", async () => {
   });
 });
 
-test("rifiuta storico con candele mancanti, duplicate, aperte o valori errati", async (t) => {
+test("rejects history with missing, duplicate, open, or invalid candles", async (t) => {
   for (const [name, change, message] of [
     ["missing", (items) => items.slice(1), /Incomplete/],
     ["duplicate", (items) => [items[0], items[0], ...items.slice(2)], /Discontinuous/],
@@ -90,14 +90,14 @@ test("rifiuta storico con candele mancanti, duplicate, aperte o valori errati", 
   }
 });
 
-test("rifiuta conteggi invalidi prima di effettuare richieste", async () => {
+test("rejects invalid counts before making requests", async () => {
   const { market, calls } = adapter();
   await assert.rejects(market.getClosedCandles("5m", 501, now), RangeError);
   await assert.rejects(market.getClosedCandles("15m", 0, now), RangeError);
   assert.equal(calls.length, 0);
 });
 
-test("recupera le ultime candele chiuse dopo un nuovo intervallo", async () => {
+test("fetches the latest closed candles after a new interval", async () => {
   const { market } = adapter();
   const before = await market.getClosedCandles("5m", 2, now);
   const after = await market.getClosedCandles("5m", 2, now + 300_000);
@@ -105,19 +105,19 @@ test("recupera le ultime candele chiuse dopo un nuovo intervallo", async () => {
   assert.equal(after[1].closeTime, before[1].closeTime + 300_000);
 });
 
-test("rifiuta mercato non perpetual o delistato", async () => {
+test("rejects a non-perpetual or delisted market", async () => {
   const { market } = adapter({ meta: async () => ({ universe: [{ name: "BTC", isDelisted: true }] }) });
   await assert.rejects(market.loadInitialCandles(now), /unavailable/);
 });
 
-test("controlla la freschezza del book dopo la risposta di rete", async () => {
+test("checks book freshness after the network response", async () => {
   const { market } = adapter({
     l2Book: async () => ({ ...book(), time: Date.now() }),
   });
   assert.ok((await market.getTopOfBook()).timestamp > 0);
 });
 
-test("rifiuta order book assente, vecchio, futuro o incrociato", async (t) => {
+test("rejects a missing, stale, future, or crossed order book", async (t) => {
   for (const [name, value] of [
     ["assente", null],
     ["livello vuoto", { ...book(), levels: [[null], [{ px: "101", sz: "3" }]] }],
@@ -132,14 +132,14 @@ test("rifiuta order book assente, vecchio, futuro o incrociato", async (t) => {
   }
 });
 
-test("propaga un errore di trasporto senza restituire dati fittizi", async () => {
+test("propagates a transport error without returning fabricated data", async () => {
   const cause = new Error("rete indisponibile");
   const { market } = adapter({ l2Book: async () => { throw cause; } });
   await assert.rejects(market.getTopOfBook(now),
     (error) => error.message.includes("Hyperliquid request failed") && error.cause === cause);
 });
 
-test("ritenta una risposta HTTP 429 prima di leggere lo storico", async () => {
+test("retries an HTTP 429 response before reading history", async () => {
   let attempts = 0;
   const { market } = adapter({
     async candleSnapshot(params) {

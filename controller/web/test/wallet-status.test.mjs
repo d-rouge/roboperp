@@ -9,7 +9,7 @@ const wallet = {
 }
 const summary = {
   name: 'sampleBot',
-  displayName: 'hyperliquidBot',
+  displayName: 'RoboPerp',
   description: null,
   apiWallet: wallet,
   strategyEnabled: false,

@@ -23,7 +23,7 @@ export class StatusController {
     @Query("tradeId") tradeId?: string,
   ) {
     if (tradeId !== undefined && (tradeId.length < 1 || tradeId.length > 120)) {
-      throw new BadRequestException("tradeId non valido");
+      throw new BadRequestException("invalid tradeId");
     }
     const page = parsePage(limit, before);
     return this.observability.journalPage(page.limit, page.before, tradeId);
@@ -53,7 +53,7 @@ export class StatusController {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(selected)
       || !Number.isFinite(Date.parse(`${selected}T00:00:00.000Z`))
       || new Date(`${selected}T00:00:00.000Z`).toISOString().slice(0, 10) !== selected) {
-      throw new BadRequestException("date deve essere una data UTC YYYY-MM-DD valida");
+      throw new BadRequestException("date must be a valid UTC date in YYYY-MM-DD format");
     }
     return this.observability.performance(selected);
   }

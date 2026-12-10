@@ -12,7 +12,7 @@ const { AppModule } = await import("../dist/app.module.js");
 const { JournalService } = await import("../dist/journal/journal.service.js");
 const { PaperExecutionService } = await import("../dist/paper-execution/paper-execution.service.js");
 
-test("MongoDB: eventi unici, riavvio con posizione aperta e pausa per indisponibilita", async () => {
+test("MongoDB: unique events, restart with an open position, and pause while unavailable", async () => {
   let app;
   try {
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { StrategyRunnerService } from "../dist/paper-execution/strategy-runner.service.js";
 
-test("play avvia le valutazioni, stop le sospende e la gestione posizione continua", async () => {
+test("play starts evaluations, stop suspends them, and position management continues", async () => {
   const originalNow = Date.now;
   let now = 1_800_000_000_000;
   let enabled = false;

@@ -7,7 +7,7 @@ export const CONFIG_SCHEMA = Joi.object({
   PORT: Joi.number().port().default(3000),
   MONGODB_URI: Joi.string().uri({ scheme: ["mongodb", "mongodb+srv"] }).required(),
   BOT_NAME: Joi.string().trim().min(1).max(100).default("sampleBot"),
-  BOT_DISPLAY_NAME: Joi.string().trim().min(1).max(100).default("hyperliquidBot"),
+  BOT_DISPLAY_NAME: Joi.string().trim().min(1).max(100).default("RoboPerp"),
   PAPER_CAPITAL_USD: Joi.number().positive().default(10000),
   PERPETUAL_LEVERAGE: Joi.number().integer().min(1).max(50).default(1),
   MARKET: Joi.string().max(64).pattern(MARKET_IDENTIFIER).default("BTC"),

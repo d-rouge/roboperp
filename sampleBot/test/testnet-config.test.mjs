@@ -62,9 +62,9 @@ test("initial strategy selection accepts only installed catalog IDs", () => {
     /STRATEGY_ID/);
 });
 
-test("bot display name defaults to hyperliquidBot and validates explicit values", () => {
+test("bot display name defaults to RoboPerp and validates explicit values", () => {
   const base = { MONGODB_URI: testnet.MONGODB_URI };
-  assert.equal(CONFIG_SCHEMA.validate(base).value.BOT_DISPLAY_NAME, "hyperliquidBot");
+  assert.equal(CONFIG_SCHEMA.validate(base).value.BOT_DISPLAY_NAME, "RoboPerp");
   assert.equal(CONFIG_SCHEMA.validate({ ...base, BOT_DISPLAY_NAME: "customBot" }).error, undefined);
   assert.ok(CONFIG_SCHEMA.validate({ ...base, BOT_DISPLAY_NAME: " " }).error);
 });

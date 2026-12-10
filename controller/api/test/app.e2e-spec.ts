@@ -7,7 +7,7 @@ import { BotsService } from './../src/bots/bots.service.js';
 
 const configuration = {
   name: 'sampleBot',
-  displayName: 'hyperliquidBot',
+  displayName: 'RoboPerp',
   availableStrategies: [{
     id: 'ema-atr-pullback', label: 'EMA / ATR pullback',
     description: '15-minute EMA trend with 5-minute EMA/ATR entry signals.',
@@ -110,7 +110,7 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer())
       .get('/api/bots')
       .expect(200)
-      .expect({ bots: [{ name: 'sampleBot', displayName: 'hyperliquidBot', description: configuration.description, strategyEnabled: false, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt }] });
+      .expect({ bots: [{ name: 'sampleBot', displayName: 'RoboPerp', description: configuration.description, strategyEnabled: false, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt }] });
   });
 
   it('/api/bots/:name/configuration (GET)', () => {
@@ -243,17 +243,17 @@ describe('AppController (e2e)', () => {
     await request(app.getHttpServer())
       .post('/api/bots/sampleBot/strategy/start')
       .expect(201)
-      .expect({ name: 'sampleBot', displayName: 'hyperliquidBot', description: configuration.description, strategyEnabled: true, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt });
+      .expect({ name: 'sampleBot', displayName: 'RoboPerp', description: configuration.description, strategyEnabled: true, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt });
 
     await request(app.getHttpServer())
       .get('/api/bots')
       .expect(200)
-      .expect({ bots: [{ name: 'sampleBot', displayName: 'hyperliquidBot', description: configuration.description, strategyEnabled: true, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt }] });
+      .expect({ bots: [{ name: 'sampleBot', displayName: 'RoboPerp', description: configuration.description, strategyEnabled: true, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt }] });
 
     await request(app.getHttpServer())
       .post('/api/bots/sampleBot/strategy/stop')
       .expect(201)
-      .expect({ name: 'sampleBot', displayName: 'hyperliquidBot', description: configuration.description, strategyEnabled: false, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt });
+      .expect({ name: 'sampleBot', displayName: 'RoboPerp', description: configuration.description, strategyEnabled: false, operationContext: 'perpetual', allocationPendingRestart: false, online: true, startedAt: configuration.startedAt });
   });
 
   it('returns 404 when the bot is not registered', () => {

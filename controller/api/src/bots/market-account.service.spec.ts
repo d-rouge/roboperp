@@ -47,7 +47,7 @@ it('lists only unambiguous USDC spot pairs, preserves BTC alias and noncanonical
       { tokens: [6, 0], name: '@6', index: 6, isCanonical: false },
       { tokens: [6, 1], name: '@7', index: 7, isCanonical: true },
     ],
-  } as Awaited<ReturnType<InfoClient['spotMeta']>>);
+  } as unknown as Awaited<ReturnType<InfoClient['spotMeta']>>);
   expect(await new MarketAccountService().listMarkets('mainnet', 'spot')).toEqual({
     network: 'mainnet', kind: 'spot', markets: [
       { market: 'OTHER', symbol: 'OTHER/USDC', kind: 'spot', isCanonical: false },
@@ -100,10 +100,10 @@ function perp() {
   vi.spyOn(InfoClient.prototype, 'metaAndAssetCtxs').mockResolvedValue([
     { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] },
     [{ markPx: '84000', funding: '-0.00001234' }],
-  ] as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
+  ] as unknown as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
   vi.spyOn(InfoClient.prototype, 'clearinghouseState').mockResolvedValue({
     withdrawable: '3.999999', assetPositions: [],
-  } as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
+  } as unknown as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
   vi.spyOn(InfoClient.prototype, 'userFees').mockResolvedValue({
     userCrossRate: '0.00045', userAddRate: '0.00015',
   } as Awaited<ReturnType<InfoClient['userFees']>>);
@@ -140,7 +140,7 @@ it('reads only perpetual balances, current mark, funding, position leverage and 
       coin: 'BTC', leverage: { type: 'cross', value: 3 },
       szi: '0', entryPx: '0', unrealizedPnl: '0',
     } }],
-  } as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
+  } as unknown as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
   const spotLookup = vi.spyOn(InfoClient.prototype, 'spotClearinghouseState');
   const result = await new MarketAccountService().read('testnet', 'BTC', user);
   expect(result.market).toEqual({ symbol: 'BTC/USDC', kind: 'perpetual', isCanonical: true });
@@ -244,7 +244,7 @@ describe('unified account balances', () => {
     vi.mocked(InfoClient.prototype.userAbstraction).mockResolvedValue('unifiedAccount');
     vi.spyOn(InfoClient.prototype, 'spotMeta').mockResolvedValue({
       tokens: [{ name: 'USDC', index: 0, isCanonical: true }], universe: [],
-    } as Awaited<ReturnType<InfoClient['spotMeta']>>);
+    } as unknown as Awaited<ReturnType<InfoClient['spotMeta']>>);
     return vi.spyOn(InfoClient.prototype, 'spotClearinghouseState').mockResolvedValue(unifiedState());
   }
 
@@ -333,12 +333,12 @@ it('rejects missing perpetual metadata or invalid fee responses', async () => {
   perp();
   vi.spyOn(InfoClient.prototype, 'metaAndAssetCtxs').mockResolvedValue([
     { universe: [] }, [],
-  ] as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
+  ] as unknown as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
   await expect(new MarketAccountService().read('testnet', 'BTC', user))
     .rejects.toMatchObject({ status: 503 });
   vi.spyOn(InfoClient.prototype, 'metaAndAssetCtxs').mockResolvedValue([
     { universe: [{ name: 'BTC', maxLeverage: 40 }] }, [{ markPx: '84000', funding: '0' }],
-  ] as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
+  ] as unknown as Awaited<ReturnType<InfoClient['metaAndAssetCtxs']>>);
   vi.spyOn(InfoClient.prototype, 'userFees').mockResolvedValue({
     userCrossRate: 'unknown', userAddRate: '0.00015',
   } as Awaited<ReturnType<InfoClient['userFees']>>);
