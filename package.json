@@ -13,7 +13,8 @@
     "typecheck": "npm run typecheck --workspace @algo-trading/strategies && npm run typecheck --workspace samplebot && npm run typecheck --workspace @controller/api",
     "test": "npm run test --workspace @algo-trading/strategies && npm run test --workspace samplebot && npm run test --workspace @controller/api && npm run test --workspace @controller/web",
     "test:strategies": "npm run test --workspace @algo-trading/strategies",
-    "test:e2e": "npm run test:e2e --workspace @controller/api"
+    "test:e2e": "npm run test:e2e --workspace @controller/api",
+    "smoke": "node scripts/smoke-startup.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

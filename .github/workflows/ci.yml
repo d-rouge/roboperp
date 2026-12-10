@@ -35,3 +35,42 @@ jobs:
 
       - name: Controller end-to-end tests
         run: npm run test:e2e
+
+  startup:
+    name: Startup smoke test
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Build all workspaces
+        run: npm run build
+
+      - name: Bot starts and answers /health
+        run: node scripts/smoke-startup.mjs --name bot --command "node sampleBot/dist/main.js" --url http://127.0.0.1:3010/health
+        env:
+          PORT: 3010
+          MONGODB_URI: mongodb://127.0.0.1:27017/roboperp_ci
+
+      - name: Controller API starts and answers /api/health
+        run: node scripts/smoke-startup.mjs --name api --command "node controller/api/dist/main.js" --url http://127.0.0.1:3110/api/health
+        env:
+          PORT: 3110
+          MONGODB_URI: mongodb://127.0.0.1:27017/roboperp_ci

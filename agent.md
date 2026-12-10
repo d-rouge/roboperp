@@ -15,6 +15,7 @@
 # Validation
 
 - From the repository root, `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run test:e2e` cover every workspace; `.github/workflows/ci.yml` runs them on Node 22 and 24.
+- Unit tests mock MongoDB and cannot catch bootstrap or dependency-injection failures. Run the `startup` job locally with `npm run smoke` (see the root README) after changing modules, NestJS versions, or configuration.
 - In `sampleBot/`, run `npm test` to build and run the bot tests.
 - In `controller/`, run `npm run build`, `npm run lint`, and `npm run test:e2e` for controller changes.
 - All workspaces use a single NestJS major version. Two majors in one tree break dependency injection after a hoisting change, so keep `@nestjs/*` aligned across `sampleBot` and `controller/api`.

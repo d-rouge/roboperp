@@ -53,10 +53,29 @@ npm run lint        # controller API and dashboard
 npm run typecheck   # strategies, bot, API
 npm test            # strategies, bot, API, dashboard unit tests
 npm run test:e2e    # controller API end-to-end tests
+npm run smoke       # see below: boot a service and wait for its health endpoint
 ```
 
 CI runs build, lint, tests, and end-to-end tests on Node 22 and 24. Use the
 version in [`.nvmrc`](./.nvmrc) for local development.
+
+### Startup smoke test
+
+`npm test` mocks MongoDB, so it cannot catch dependency-injection or bootstrap
+failures. `scripts/smoke-startup.mjs` starts a real process and waits for its
+health endpoint. Against a running MongoDB:
+
+```bash
+MONGODB_URI=mongodb://127.0.0.1:27017/roboperp_smoke PORT=3010 \
+  npm run smoke -- --name bot --command "node sampleBot/dist/main.js" \
+  --url http://127.0.0.1:3010/health
+
+MONGODB_URI=mongodb://127.0.0.1:27017/roboperp_smoke PORT=3110 \
+  npm run smoke -- --name api --command "node controller/api/dist/main.js" \
+  --url http://127.0.0.1:3110/api/health
+```
+
+CI runs both commands in the `startup` job with a MongoDB service container.
 
 Bot and controller instructions live in their own READMEs:
 
