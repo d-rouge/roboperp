@@ -1,4 +1,4 @@
-import { ForbiddenException, UnauthorizedException, type ExecutionContext } from '@nestjs/common';
+import { ForbiddenException, Logger, UnauthorizedException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthGuard } from './auth.guard.js';
@@ -76,12 +76,14 @@ describe('AuthGuard', () => {
   });
 
   it('rejects state changes announced by another origin', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const request: FakeRequest = {
       method: 'POST',
       headers: { host: 'controller.example.com', origin: 'https://evil.example.com', cookie: `${SESSION_COOKIE_NAME}=${token}` },
     };
     await expect(guard(fakeAuth()).canActivate(context(request, SampleController.prototype.privateHandler)))
       .rejects.toBeInstanceOf(ForbiddenException);
+    expect(warn).toHaveBeenCalledWith('Rejected cross-origin POST from evil.example.com to controller.example.com');
   });
 
   it('accepts state changes from the same origin and from header-less clients', async () => {

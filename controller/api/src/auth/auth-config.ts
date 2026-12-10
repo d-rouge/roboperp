@@ -31,7 +31,8 @@ export function readAuthSettings(env: NodeJS.ProcessEnv = process.env): AuthSett
   }
   const enabled = mode === 'required' || (mode !== 'disabled' && production);
 
-  const adminUsername = env.CONTROLLER_ADMIN_USERNAME?.trim() || 'admin';
+  // Sign-in lower-cases the submitted name, so the seeded account must match.
+  const adminUsername = (env.CONTROLLER_ADMIN_USERNAME?.trim() || 'admin').toLowerCase();
   if (enabled && !USERNAME_PATTERN.test(adminUsername)) {
     throw new Error(
       'CONTROLLER_ADMIN_USERNAME must be 3-64 characters of letters, digits, dot, dash or underscore',
@@ -43,6 +44,13 @@ export function readAuthSettings(env: NodeJS.ProcessEnv = process.env): AuthSett
     if (!adminPassword || adminPassword.length < MINIMUM_PASSWORD_LENGTH) {
       throw new Error(
         `CONTROLLER_ADMIN_PASSWORD must be set with at least ${MINIMUM_PASSWORD_LENGTH} characters when login is required`,
+      );
+    }
+    // A stray space or a CRLF from an editor would otherwise look like a wrong
+    // password at every sign-in attempt.
+    if (adminPassword !== adminPassword.trim() || adminPassword.includes('\r')) {
+      throw new Error(
+        'CONTROLLER_ADMIN_PASSWORD must not contain leading or trailing whitespace or carriage returns',
       );
     }
     if (adminPassword.length > 1024) {

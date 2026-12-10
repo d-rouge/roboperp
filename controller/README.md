@@ -312,6 +312,13 @@ address and account. `POST /api/auth/logout` deletes the session, and
 `GET /api/auth/session` reports `{ authRequired, user }` so the dashboard knows
 whether to show the sign-in page.
 
+Sign-in outcomes are logged for diagnosis while the HTTP response stays generic:
+startup reports whether the administrator credentials were created, updated or
+left unchanged, and each failed attempt records the account, the client address
+and the reason (`unknown user`, `password mismatch`, `disabled account`,
+`throttled`). The submitted password is never logged. Cross-origin rejections
+and invalid `Origin` headers are logged as warnings too.
+
 Only `GET /api/health` and the `/api/auth/*` routes are reachable without a
 session. Unsafe requests from a different `Origin` are rejected, and the
 dashboard and the API share one origin so the cookie never crosses a host

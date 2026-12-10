@@ -60,6 +60,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     const existing = await users.findOne({ _id: adminUsername });
     if (existing && existing.disabled !== true &&
       await verifyPassword(adminPassword, { salt: existing.passwordSalt, hash: existing.passwordHash })) {
+      this.logger.log(`Administrator credentials unchanged for "${adminUsername}"`);
       return;
     }
     const stored: StoredPassword = await hashPassword(adminPassword);
@@ -73,7 +74,9 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       },
       { upsert: true },
     );
-    this.logger.log(`Administrator credentials applied for "${adminUsername}"`);
+    this.logger.log(
+      `Administrator credentials ${existing ? 'updated' : 'created'} for "${adminUsername}"`,
+    );
   }
 
   async login(username: string, password: string, context: AuthRequestContext): Promise<IssuedSession> {
@@ -91,9 +94,12 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     const matches = await verifyPassword(password, stored);
     if (!user || user.disabled === true || !matches) {
       this.recordFailure(attemptKey);
+      const reason = !user ? 'unknown user' : user.disabled === true ? 'disabled account' : 'password mismatch';
+      this.logger.warn(`Sign-in failed for "${account}" from ${context.ip ?? 'unknown'}: ${reason}`);
       throw new UnauthorizedException('Invalid username or password');
     }
     this.failures.delete(attemptKey);
+    this.logger.log(`Sign-in succeeded for "${account}" from ${context.ip ?? 'unknown'}`);
     const token = createSessionToken();
     const expiresAt = new Date(Date.now() + this.settings.sessionTtlMs);
     await this.repository.sessions().insertOne({
@@ -134,6 +140,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     }
     if (window.count < MAX_FAILED_ATTEMPTS) return;
     const retryAfterSeconds = Math.max(1, Math.ceil((window.resetAt - Date.now()) / 1000));
+    this.logger.warn(`Sign-in throttled for ${key} for another ${retryAfterSeconds}s`);
     throw new HttpException(
       { statusCode: HttpStatus.TOO_MANY_REQUESTS, message: 'Too many failed sign-in attempts; retry later', retryAfterSeconds },
       HttpStatus.TOO_MANY_REQUESTS,

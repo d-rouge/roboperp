@@ -44,4 +44,17 @@ describe('readAuthSettings', () => {
       adminUsername: 'operator', sessionTtlMs: 4 * 60 * 60 * 1000, cookieSecure: false,
     });
   });
+
+  it('lower-cases the configured username like the sign-in path does', () => {
+    expect(readAuthSettings({
+      CONTROLLER_AUTH: 'required', CONTROLLER_ADMIN_USERNAME: ' Operator ', CONTROLLER_ADMIN_PASSWORD: strongPassword,
+    }).adminUsername).toBe('operator');
+  });
+
+  it('rejects secrets with invisible characters', () => {
+    for (const password of [`${strongPassword} `, ` ${strongPassword}`, `${strongPassword}\r`]) {
+      expect(() => readAuthSettings({ CONTROLLER_AUTH: 'required', CONTROLLER_ADMIN_PASSWORD: password }))
+        .toThrow(/whitespace/);
+    }
+  });
 });

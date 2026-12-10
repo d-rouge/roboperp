@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthService } from './auth.service.js';
 import { PUBLIC_ROUTE_KEY } from './public.decorator.js';
@@ -24,6 +24,8 @@ function headerValue(value: string | string[] | undefined): string | undefined {
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
+  private readonly logger = new Logger(AuthGuard.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly reflector: Reflector,
@@ -33,7 +35,7 @@ export class AuthGuard implements CanActivate {
     if (!this.auth.loginRequired) return true;
     const request = context.switchToHttp().getRequest<GuardedRequest>();
     if (request.method !== undefined && UNSAFE_METHODS.has(request.method.toUpperCase())) {
-      assertSameOrigin(request);
+      assertSameOrigin(request, this.logger);
     }
     const token = readSessionToken(headerValue(request.headers.cookie));
     const isPublic = this.reflector.getAllAndOverride<boolean>(PUBLIC_ROUTE_KEY, [
@@ -52,7 +54,7 @@ export class AuthGuard implements CanActivate {
   }
 }
 
-function assertSameOrigin(request: GuardedRequest): void {
+function assertSameOrigin(request: GuardedRequest, logger: Logger): void {
   const origin = headerValue(request.headers.origin);
   if (origin === undefined) return;
   const host = headerValue(request.headers.host);
@@ -60,9 +62,13 @@ function assertSameOrigin(request: GuardedRequest): void {
   try {
     originHost = new URL(origin).host;
   } catch {
+    logger.warn(`Rejected ${request.method ?? 'request'} with an invalid Origin header: ${origin}`);
     throw new ForbiddenException('Invalid Origin header');
   }
   if (host === undefined || originHost !== host) {
+    logger.warn(
+      `Rejected cross-origin ${request.method ?? 'request'} from ${originHost} to ${host ?? 'unknown host'}`,
+    );
     throw new ForbiddenException('Cross-origin request rejected');
   }
 }

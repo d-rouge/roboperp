@@ -1,4 +1,4 @@
-import { HttpException, UnauthorizedException } from '@nestjs/common';
+import { HttpException, Logger, UnauthorizedException } from '@nestjs/common';
 import { Db, MongoClient } from 'mongodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
@@ -159,6 +159,36 @@ describe('AuthService', () => {
       const service = new AuthService();
       await service.logout('token-value');
       expect(collections.auth_sessions.deleteOne).toHaveBeenCalledWith({ _id: hashSessionToken('token-value') });
+      await service.onModuleDestroy();
+    });
+  });
+
+  it('logs the failure reason without the submitted password', async () => {
+    await withLoginRequired(async () => {
+      const stored = await hashPassword(PASSWORD);
+      const admin = {
+        _id: 'admin', passwordSalt: stored.salt, passwordHash: stored.hash,
+        createdAt: new Date(), updatedAt: new Date(),
+      };
+      const collections = mockDatabase(admin);
+      collections.users.findOne.mockImplementation(
+        async (filter: { _id?: string }) => (filter?._id === 'admin' ? admin : null),
+      );
+      const warnings: string[] = [];
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => {
+        warnings.push(String(message));
+        return undefined;
+      });
+      const service = new AuthService();
+      await expect(service.login('admin', 'definitely-wrong', { ip: '10.0.0.5' }))
+        .rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.login('ghost', 'definitely-wrong', { ip: '10.0.0.5' }))
+        .rejects.toBeInstanceOf(UnauthorizedException);
+      expect(warnings).toEqual([
+        'Sign-in failed for "admin" from 10.0.0.5: password mismatch',
+        'Sign-in failed for "ghost" from 10.0.0.5: unknown user',
+      ]);
+      expect(warnings.join(' ')).not.toContain('definitely-wrong');
       await service.onModuleDestroy();
     });
   });
