@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1
+# Build context is the repository root: the bot imports the shared
+# `@algo-trading/strategies` workspace through the npm workspace symlink.
+ARG NODE_VERSION=22-alpine
+
+FROM node:${NODE_VERSION} AS build
+WORKDIR /app
+ENV NODE_ENV=development
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node strategies/package.json ./strategies/
+COPY --chown=node:node sampleBot/package.json ./sampleBot/
+COPY --chown=node:node controller/api/package.json ./controller/api/
+COPY --chown=node:node controller/web/package.json ./controller/web/
+USER node
+RUN npm ci --workspace @algo-trading/strategies --workspace samplebot --include-workspace-root
+COPY --chown=node:node strategies ./strategies
+COPY --chown=node:node sampleBot ./sampleBot
+RUN npm run build --workspace @algo-trading/strategies \
+ && npm run build --workspace samplebot
+
+FROM node:${NODE_VERSION} AS production-dependencies
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node strategies/package.json ./strategies/
+COPY --chown=node:node sampleBot/package.json ./sampleBot/
+COPY --chown=node:node controller/api/package.json ./controller/api/
+COPY --chown=node:node controller/web/package.json ./controller/web/
+USER node
+RUN npm ci --omit=dev --workspace @algo-trading/strategies --workspace samplebot --include-workspace-root
+
+FROM node:${NODE_VERSION} AS runtime
+LABEL org.opencontainers.image.title="roboperp-bot" \
+      org.opencontainers.image.description="Hyperliquid perpetual strategy bot"
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000
+WORKDIR /app
+COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
+COPY --from=build --chown=node:node /app/strategies/package.json ./strategies/package.json
+COPY --from=build --chown=node:node /app/strategies/dist ./strategies/dist
+COPY --from=build --chown=node:node /app/sampleBot/package.json ./sampleBot/package.json
+COPY --from=build --chown=node:node /app/sampleBot/dist ./sampleBot/dist
+USER node
+# The bot HTTP API is unauthenticated: keep it on the private container
+# network and never publish this port.
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "sampleBot/dist/main.js"]

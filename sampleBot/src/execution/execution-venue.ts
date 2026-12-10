@@ -18,11 +18,20 @@ export interface ExchangeProtection {
   clientOrderIds: [`0x${string}`, `0x${string}`];
 }
 
+export interface FundingCharge {
+  /** Exchange charge time (hourly boundary, ms since epoch). */
+  timestamp: number;
+  /** Positive when the position pays funding. */
+  amount: number;
+}
+
 export interface ProtectiveFill {
   coin: string;
   cloid?: `0x${string}`;
   /** Funding accrued since entry, positive when the position pays. */
   funding?: number;
+  /** Per-hour funding charges, each attributed to its own exchange timestamp. */
+  fundingCharges?: FundingCharge[];
   oid: number;
   px: string;
   sz: string;

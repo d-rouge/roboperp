@@ -18,11 +18,16 @@ const state = {
   lastClosedAt: day + 86_400_000,
 };
 
-function service(connection = { readyState: 1 }) {
+const closeEvents = state.closedTrades.map((trade) => ({
+  type: "CLOSE", timestamp: trade.timestamp, realizedPnl: trade.pnl,
+  funding: 0, fundingCharges: [],
+}));
+
+function service(connection = { readyState: 1 }, events = closeEvents, replay = async () => state) {
   return new ObservabilityService(
     connection,
-    { replay: async () => state },
-    { page: async () => ({ items: [], nextCursor: null }) },
+    { replay },
+    { page: async () => ({ items: [], nextCursor: null }), list: async () => events },
     { page: async () => ({ items: [], nextCursor: null }) },
     { getOrThrow: (key) => ({
       MARKET: "BTC", HYPERLIQUID_NETWORK: "testnet", BOT_NAME: "sampleBot",
@@ -40,12 +45,37 @@ test("counts completed trades and realized P&L by UTC closing day", async () => 
     completedTrades: 2,
     wins: 1,
     losses: 1,
+    pricePnl: -15,
+    funding: 0,
     realizedPnl: -15,
     totalCompletedTrades: 4,
     currentBalance: 9935,
   });
   const other = await service().performance("2026-09-25");
   assert.equal(other.completedTrades, 1);
+});
+
+test("attributes hourly funding to the UTC day it was charged", async () => {
+  const closeAt = day + 2 * 3_600_000;
+  const chargedAt = day + 86_400_000 + 1_000;
+  const events = [{
+    type: "CLOSE", timestamp: closeAt, realizedPnl: -5, funding: 3,
+    fundingCharges: [{ timestamp: chargedAt, amount: 3 }],
+  }];
+  const localState = {
+    ...state, openedAt: [day + 1], closedTrades: [{ timestamp: closeAt, pnl: -5 }], balance: 9_995,
+  };
+  const dayOne = await service({ readyState: 1 }, events, async () => localState)
+    .performance("2026-09-24");
+  assert.equal(dayOne.pricePnl, -2);
+  assert.equal(dayOne.funding, 0);
+  assert.equal(dayOne.realizedPnl, -2);
+
+  const dayTwo = await service({ readyState: 1 }, events, async () => localState)
+    .performance("2026-09-25");
+  assert.equal(dayTwo.pricePnl, 0);
+  assert.equal(dayTwo.funding, 3);
+  assert.equal(dayTwo.realizedPnl, -3);
 });
 
 test("reports exchange mode and the persisted strategy state", async () => {

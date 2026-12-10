@@ -6,6 +6,14 @@ export interface ExecutionEventDocument {
   type: 'OPEN' | 'CLOSE';
 }
 
+export interface PerformanceEventDocument {
+  type: 'OPEN' | 'CLOSE';
+  timestamp: number;
+  realizedPnl: number | null;
+  funding: number | null;
+  fundingCharges?: { timestamp: number; amount: number }[];
+}
+
 /**
  * Owns the raw MongoDB connection used by the controller. Keeping the client
  * here leaves `BotsService` focused on validation and orchestration, and lets
@@ -27,6 +35,27 @@ export class BotsRepository {
 
   executionEvents() {
     return this.database().collection<ExecutionEventDocument>('execution_events');
+  }
+
+  async performanceEvents(
+    botName: string,
+    network: 'mainnet' | 'testnet',
+    mode: 'paper' | 'exchange',
+  ): Promise<PerformanceEventDocument[]> {
+    return this.database()
+      .collection<PerformanceEventDocument>('execution_events')
+      .find(
+        {
+          botName,
+          network,
+          ...(mode === 'exchange'
+            ? { $or: [{ mode: 'exchange' }, { mode: { $exists: false } }] }
+            : { mode }),
+        },
+        { projection: { _id: 0, type: 1, timestamp: 1, realizedPnl: 1, funding: 1, fundingCharges: 1 } },
+      )
+      .sort({ timestamp: 1 })
+      .toArray();
   }
 
   async hasOpenExecution(

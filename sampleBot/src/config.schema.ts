@@ -5,6 +5,9 @@ import { MARKET_IDENTIFIER } from "./market-data/market-selection.js";
 
 export const CONFIG_SCHEMA = Joi.object({
   PORT: Joi.number().port().default(3000),
+  // Keep the unauthenticated bot API on loopback locally; containers set 0.0.0.0
+  // and rely on the private network for isolation.
+  HOST: Joi.string().hostname().default("127.0.0.1"),
   MONGODB_URI: Joi.string().uri({ scheme: ["mongodb", "mongodb+srv"] }).required(),
   BOT_NAME: Joi.string().trim().min(1).max(100).default("sampleBot"),
   BOT_DISPLAY_NAME: Joi.string().trim().min(1).max(100).default("RoboPerp"),

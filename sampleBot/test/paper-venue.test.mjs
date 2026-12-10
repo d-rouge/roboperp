@@ -67,7 +67,7 @@ function fakeInfo(rates = []) {
   return {
     async fundingHistory() {
       return rates.map((fundingRate, index) => ({
-        coin: "BTC", fundingRate, premium: "0", time: now + index * 3_600_000,
+        coin: "BTC", fundingRate, premium: "0", time: now + (index + 1) * 3_600_000,
       }));
     },
   };
@@ -107,7 +107,8 @@ test("paper venue opens and closes a simulated position without any exchange ord
   assert.ok(position);
   const stopCandle = {
     openTime: position.openedAt + 300_000,
-    closeTime: position.openedAt + 599_999,
+    // Hold past an hourly boundary so a funding charge exists.
+    closeTime: position.openedAt + 3_600_000,
     open: 101, high: 102, low: position.stop - 1, close: position.stop - 0.5,
     volume: 1, trades: 1,
   };

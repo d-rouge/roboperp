@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { BotsService } from './bots.service.js';
 import { parseBotSettings } from './bot-settings.validation.js';
@@ -81,6 +82,22 @@ export class BotsController {
     const configuration = await this.bots.setMarket(name, body.market, body.kind);
     if (!configuration) throw new NotFoundException('Bot not found');
     return configuration;
+  }
+
+  @Get('bots/:name/performance')
+  async performance(@Param('name') name: string, @Query('date') date?: string) {
+    if (name.length < 1 || name.length > 100) {
+      throw new BadRequestException('Invalid bot name');
+    }
+    const selected = date ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(selected)
+      || !Number.isFinite(Date.parse(`${selected}T00:00:00.000Z`))
+      || new Date(`${selected}T00:00:00.000Z`).toISOString().slice(0, 10) !== selected) {
+      throw new BadRequestException('date must be a valid UTC date in YYYY-MM-DD format');
+    }
+    const performance = await this.bots.getPerformance(name, selected);
+    if (!performance) throw new NotFoundException('Bot not found');
+    return performance;
   }
 
   @Get('bots/:name/agent-validity')

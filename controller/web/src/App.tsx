@@ -1,10 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, Route, Routes } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
 import botIcon from './assets/bot-icon.svg'
 import { isBotSummary, isRecord, type BotSummary } from './bot.types'
 import BotHeartbeat from './BotHeartbeat'
 import BotConfigurationPage from './BotConfigurationPage'
 import BotWalletStatus from './BotWalletStatus'
+import LoginPage from './LoginPage'
+import { signOut } from './session'
+import { useSession } from './session-query'
 import StrategyControls from './StrategyControls'
 import './App.css'
 
@@ -53,7 +57,7 @@ function BotDashboard() {
       <header>
         <span className="eyebrow">Algo trading / Controller</span>
         <h1>Bot controller</h1>
-        <p>Local dashboard for managing trading bots.</p>
+        <p>Dashboard for managing trading bots.</p>
       </header>
 
       <section aria-labelledby="api-title" className="connection-card">
@@ -140,13 +144,75 @@ function BotDashboard() {
   )
 }
 
+function RequireSession({ children }: { children: ReactNode }) {
+  const session = useSession()
+  const location = useLocation()
+  if (session.isPending) {
+    return (
+      <main>
+        <p role="status">Checking session...</p>
+      </main>
+    )
+  }
+  if (session.isError) {
+    return (
+      <main>
+        <p role="alert" className="error">Unable to verify the session: {session.error.message}</p>
+      </main>
+    )
+  }
+  if (session.data.authRequired && session.data.user === null) {
+    return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />
+  }
+  return <>{children}</>
+}
+
+function SessionBar() {
+  const session = useSession()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [signingOut, setSigningOut] = useState(false)
+  const user = session.data?.user ?? null
+
+  if (!user) return null
+
+  async function leave() {
+    setSigningOut(true)
+    try {
+      await signOut()
+    } finally {
+      queryClient.clear()
+      navigate('/login', { replace: true })
+      setSigningOut(false)
+    }
+  }
+
+  return (
+    <div className="session-bar">
+      <span className="session-bar__identity">
+        Signed in as <strong>{user.username}</strong>
+      </span>
+      <button type="button" className="session-bar__action" onClick={() => void leave()} disabled={signingOut}>
+        {signingOut ? 'Signing out...' : 'Sign out'}
+      </button>
+    </div>
+  )
+}
+
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<BotDashboard />} />
-      <Route path="/bots/:botName/configuration" element={<BotConfigurationPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <SessionBar />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<RequireSession><BotDashboard /></RequireSession>} />
+        <Route
+          path="/bots/:botName/configuration"
+          element={<RequireSession><BotConfigurationPage /></RequireSession>}
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
   )
 }
 

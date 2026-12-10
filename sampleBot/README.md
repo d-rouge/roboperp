@@ -143,8 +143,11 @@ the bot's working directory at startup (and for `market:check` and
 preference to values in `.env`, so deployment secrets can override the file.
 `.env` and `.env.*` are already excluded in [.gitignore](./.gitignore), apart
 from the public template `.env.example`. The
-`MONGODB_URI`, `PORT`, bot names, `MARKET`, `PAPER_CAPITAL_USD`, network, public
-addresses, and strategy/risk parameters are validated at startup. The agent private key
+`MONGODB_URI`, `PORT`, `HOST`, bot names, `MARKET`, `PAPER_CAPITAL_USD`, network,
+public addresses, and strategy/risk parameters are validated at startup. `HOST`
+defaults to `127.0.0.1`; the container image sets `0.0.0.0` and relies on the
+private Docker network, because the bot HTTP API has no authentication and must
+never be published. The agent private key
 is not needed for market observation, but is required to start order execution. To run the signed connectivity check,
 set `HYPERLIQUID_AGENT_PRIVATE_KEY=0x...` in your local, ignored `.env` file
 (uncomment the template line), or provide the variable in the process
@@ -354,7 +357,9 @@ selects an implementation from `settings.execution.mode` (seeded from
   5-minute candles, stopping first when one candle touches both. It never
   signs or sends an order, so no API-agent key is required. Position and
   protection come from the journal, so a restart keeps the simulated trade.
-  Funding is recorded on the close event and netted from realized P&L.
+  Each hourly charge is recorded on the close event with the exchange
+  timestamp that was debited, so performance attributes it to the right UTC
+  day, and the total is netted from realized P&L.
 - `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
   exchange-native stop/target triggers on the configured network.
 

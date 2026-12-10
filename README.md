@@ -83,6 +83,53 @@ Bot and controller instructions live in their own READMEs:
 - [`controller/README.md`](./controller/README.md)
 - [`strategies/README.md`](./strategies/README.md)
 
+## Publishing a test deployment
+
+The published stack runs two application containers plus a TLS proxy:
+
+| Service | Role |
+| --- | --- |
+| `traefik` | Public entrypoint on 80/443, Let's Encrypt certificates, security headers |
+| `controller` | NestJS API and the compiled dashboard, the only routed service |
+| `bot` | Hyperliquid strategy bot, reachable only from the controller |
+
+MongoDB is not containerized: both processes use the same Atlas URI from their
+own environment files. The controller never stores or receives the bot's agent
+private key; the bot never publishes a port.
+
+1. Copy `.env.example` to `.env` and set `ACME_EMAIL` and `CONTROLLER_HOST`. The
+   host must resolve to the server and reach ports 80/443 for the ACME challenge.
+2. Copy `controller/api/.env.example` to `controller/api/.env` and set
+   `MONGODB_URI`, `CONTROLLER_ADMIN_PASSWORD`, and keep `COOKIE_SECURE=true`.
+3. Update `sampleBot/.env` for the deployment: an Atlas `mongodb+srv` URI, the
+   chosen `HYPERLIQUID_NETWORK`, the account and agent addresses, and the agent
+   private key if exchange mode is used.
+4. Build and start:
+
+```bash
+docker compose up -d --build
+```
+
+Both images build from the repository root because the workspaces share one
+lockfile and the `@algo-trading/strategies` symlink. The bot starts paused; open
+`https://$CONTROLLER_HOST`, sign in with the configured administrator account,
+and press Play only when the test network and account are confirmed.
+
+Operational notes:
+
+- The bot HTTP API has no authentication. Keep it on the private `backend`
+  network and never add a `ports` mapping for the bot.
+- The controller refuses to start without `CONTROLLER_ADMIN_PASSWORD` when login
+  is required, and fails fast if Atlas is unreachable, so Compose restarts it
+  until the database is available.
+- The session cookie is `Secure`; log in over the TLS host, not over plain HTTP,
+  unless `COOKIE_SECURE=false` is set for a local trial.
+- `docker compose logs -f controller` surfaces login and Atlas connection errors;
+  `docker compose exec controller node -e "fetch('http://127.0.0.1:3100/api/health').then(r=>console.log(r.status))"`
+  checks the container health endpoint.
+- `docker compose config` prints resolved environment values, including the
+  bot's agent key. Do not run it in shared logs or CI output.
+
 ## License
 
 [MIT](./LICENSE)

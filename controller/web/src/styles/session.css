@@ -1,0 +1,118 @@
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  padding: 18px 32px 0;
+  box-sizing: border-box;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.session-bar__identity strong {
+  color: #172033;
+}
+
+.session-bar__action {
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #fff;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: #172033;
+  cursor: pointer;
+}
+
+.session-bar__action:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.session-bar__action:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.session-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 32px 18px;
+  box-sizing: border-box;
+}
+
+.session-card {
+  width: min(420px, 100%);
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+  padding: 28px;
+  box-shadow: 0 12px 40px rgb(15 23 42 / 8%);
+}
+
+.session-card h1 {
+  margin: 4px 0 12px;
+}
+
+.session-card__lede {
+  margin: 0 0 20px;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.session-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.session-form label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.session-form input {
+  min-height: 38px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 6px 10px;
+  font: inherit;
+  color: #172033;
+  background: #fff;
+}
+
+.session-form input:focus {
+  outline: 2px solid #93c5fd;
+  outline-offset: 1px;
+  border-color: #3b82f6;
+}
+
+.session-form__error {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+}
+
+.session-form__submit {
+  margin-top: 16px;
+  min-height: 40px;
+  border: 1px solid #1d4ed8;
+  border-radius: 10px;
+  background: #1d4ed8;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.session-form__submit:hover:not(:disabled) {
+  background: #1e40af;
+}
+
+.session-form__submit:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}

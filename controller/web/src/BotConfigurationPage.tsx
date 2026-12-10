@@ -9,6 +9,7 @@ import StrategyInitializationPanel from './StrategyInitializationPanel'
 import { getBotConfiguration, type SettingId } from './settings-fields'
 import MarketPicker from './MarketPicker'
 import { getMarketAccount } from './market-account'
+import { getPerformance } from './performance'
 import { getAgentValidity } from './agent-validity'
 import { botConfigurationSubtitle, buildCapitalDetails, buildMarketDetails, currency } from './market-context'
 
@@ -64,6 +65,14 @@ function BotConfigurationPage() {
     marketAccount.data.market.kind === configuration.data?.operationContext
     ? marketAccount.data : null
 
+  const performanceDate = new Date().toISOString().slice(0, 10)
+  const performance = useQuery({
+    queryKey: ['controller', 'performance', botName, performanceDate],
+    queryFn: () => getPerformance(botName ?? '', performanceDate),
+    enabled: Boolean(botName && configuration.data),
+    refetchInterval: 30_000,
+    retry: false,
+  })
   const groups = configuration.data?.settings
     ? buildSettingGroups(configuration.data.settings, configuration.data.availableStrategies)
     : []
@@ -398,9 +407,39 @@ function BotConfigurationPage() {
                         </div>
                       </dl>
                     </div>
+                    <div className="setting-subgroup">
+                      <h3>Today ({performanceDate} UTC)</h3>
+                      {performance.isPending ? (
+                        <p className="settings-note">Loading performance...</p>
+                      ) : performance.isError ? (
+                        <p className="settings-note error">Performance unavailable: {performance.error.message}</p>
+                      ) : (
+                        <dl>
+                          <div className="setting-row">
+                            <dt>Completed trades</dt>
+                            <dd>{performance.data.completedTrades}
+                              {performance.data.completedTrades > 0 &&
+                                ` (${performance.data.wins}W / ${performance.data.losses}L)`}</dd>
+                          </div>
+                          <div className="setting-row">
+                            <dt>Price P&amp;L</dt>
+                            <dd>{currency(performance.data.pricePnl)}</dd>
+                          </div>
+                          <div className="setting-row">
+                            <dt>Funding</dt>
+                            <dd>{currency(performance.data.funding)}</dd>
+                          </div>
+                          <div className="setting-row">
+                            <dt>Net realized P&amp;L</dt>
+                            <dd>{currency(performance.data.realizedPnl)}</dd>
+                          </div>
+                        </dl>
+                      )}
+                    </div>
                   </div>
                   <p className="settings-note">
                     Leverage changes apply in isolated mode after restart. Play submits protected IOC orders to the configured network.
+                    Funding is debited hourly and attributed to the UTC day of each charge, so it may land before the trade closes.
                   </p>
                 </section>
               ))}

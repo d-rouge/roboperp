@@ -76,3 +76,23 @@ jobs:
         env:
           PORT: 3110
           MONGODB_URI: mongodb://127.0.0.1:27017/roboperp_ci
+
+      - name: Controller login works against a real MongoDB
+        run: |
+          set -euo pipefail
+          PORT=3110 MONGODB_URI=mongodb://127.0.0.1:27017/roboperp_ci \
+            CONTROLLER_AUTH=required CONTROLLER_ADMIN_PASSWORD=ci-controller-password \
+            COOKIE_SECURE=false HOST=127.0.0.1 \
+            node controller/api/dist/main.js > /tmp/controller.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3110/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3110/api/bots)" = 401
+          curl -fsS http://127.0.0.1:3110/ | grep -q '<div id="root">'
+          jar=$(mktemp)
+          curl -fsS -c "$jar" -H 'content-type: application/json' \
+            -d '{"username":"admin","password":"ci-controller-password"}' \
+            http://127.0.0.1:3110/api/auth/login
+          curl -fsS -b "$jar" http://127.0.0.1:3110/api/bots
+          pkill -f 'node controller/api/dist/main.js' || true

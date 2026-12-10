@@ -29,6 +29,10 @@ export const PaperEventSchema = new Schema<JournalEvent>({
   reason: { type: String, enum: ["SIGNAL", "STOP", "TARGET", "EMERGENCY"], required: true },
   realizedPnl: { type: Number, default: null },
   funding: { type: Number, default: 0 },
+  fundingCharges: {
+    type: [{ timestamp: { type: Number, required: true }, amount: { type: Number, required: true }, _id: false }],
+    default: [],
+  },
   position: { type: Schema.Types.Mixed, default: null },
 }, { collection: "execution_events", strict: "throw", versionKey: false });
 

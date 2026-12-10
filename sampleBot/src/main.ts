@@ -7,7 +7,7 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
   const config = app.get(ConfigService);
-  await app.listen(config.getOrThrow<number>("PORT"), "127.0.0.1");
+  await app.listen(config.getOrThrow<number>("PORT"), config.getOrThrow<string>("HOST"));
   app.get(StrategyRunnerService).start();
 }
 

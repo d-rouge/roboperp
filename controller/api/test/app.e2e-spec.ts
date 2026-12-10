@@ -75,6 +75,11 @@ describe('AppController (e2e)', () => {
           name === 'sampleBot' ? {
             listed: true, name: 'botAgent', validUntil: '2026-10-01T12:00:00.000Z', asOf: '2026-09-29T09:00:00.000Z',
           } : null,
+        getPerformance: async (name: string, date: string) =>
+          name === 'sampleBot' ? {
+            date, mode: 'paper', openedTrades: 1, completedTrades: 2, wins: 1, losses: 1,
+            pricePnl: -2.5, funding: 0.5, realizedPnl: -3,
+          } : null,
         updateSettings: async (name: string, settings: typeof configuration.settings) =>
           name === 'sampleBot' ? { ...configuration, settings, strategyEnabled } : null,
         updateStrategyParameters: async (name: string, update: { parameters: unknown; descriptorHash: string }) =>
@@ -164,6 +169,28 @@ describe('AppController (e2e)', () => {
       .expect({
         listed: true, name: 'botAgent', validUntil: '2026-10-01T12:00:00.000Z', asOf: '2026-09-29T09:00:00.000Z',
       });
+  });
+
+  it('returns daily performance with funding split from price P&L', () => {
+    return request(app.getHttpServer())
+      .get('/api/bots/sampleBot/performance?date=2026-12-10')
+      .expect(200)
+      .expect({
+        date: '2026-12-10', mode: 'paper', openedTrades: 1, completedTrades: 2,
+        wins: 1, losses: 1, pricePnl: -2.5, funding: 0.5, realizedPnl: -3,
+      });
+  });
+
+  it('rejects an invalid performance date', () => {
+    return request(app.getHttpServer())
+      .get('/api/bots/sampleBot/performance?date=2026-13-40')
+      .expect(400);
+  });
+
+  it('does not fetch performance for an unknown bot', () => {
+    return request(app.getHttpServer())
+      .get('/api/bots/unknown/performance')
+      .expect(404);
   });
 
   it('validates and routes a stopped-context switch separately from settings updates', async () => {

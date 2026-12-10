@@ -21,10 +21,11 @@
 - In `sampleBot/`, run `npm test` to build and run the bot tests.
 - In `controller/`, run `npm run build`, `npm run lint`, and `npm run test:e2e` for controller changes.
 - All workspaces use a single NestJS major version. Two majors in one tree break dependency injection after a hoisting change, so keep `@nestjs/*` aligned across `sampleBot` and `controller/api`.
-- The controller API accepts an optional shared token in `CONTROLLER_API_TOKEN`; when it is set, requests need the `x-controller-token` header and the Vite dev proxy adds it. Never expose the token to the browser bundle.
+- The controller API serves the compiled dashboard from the same origin: `web/dist` is resolved from the API build directory and client-side routes fall back to `index.html`, while `/api/*` keeps answering JSON. Login is mandatory in production (`CONTROLLER_AUTH=required`): the administrator account comes from `CONTROLLER_ADMIN_USERNAME`/`CONTROLLER_ADMIN_PASSWORD`, passwords are stored as salted scrypt hashes, and the opaque session token is only persisted as a SHA-256 digest in `auth_sessions` with a TTL expiry. Only `/api/health` and `/api/auth/*` are public, the cookie is `HttpOnly` and `SameSite=Strict`, and unsafe requests from another `Origin` are rejected. `HOST` defaults to `127.0.0.1`; the published stack sets `0.0.0.0` and terminates TLS in Traefik.
 
 ## Learnings
 
+- Funding is debited hourly: store each charge with the exchange timestamp (`fundingCharges`) and attribute it to that UTC day in performance, never to the close day. Net P&L is price P&L minus funding.
 - The paper broker derives its position from the execution journal, so the service checks the simulated position before the OPEN event exists. `PaperVenue` keeps a pending entry for that window; keep that in mind when adding venues that do not expose the position immediately. Protected fills are evaluated against closed candles with a stop-first rule.
 
 - The order-book quote exposes `bidSize`/`askSize` as the executable depth inside the `SLIPPAGE_BPS` protection band, summed across levels, not the touch. Sizing must use only the side the entry consumes and must reject notional below `MIN_ORDER_VALUE_USD` instead of letting the exchange reject it. Keep adapter tests for levels inside and outside the band.

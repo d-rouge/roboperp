@@ -8,7 +8,7 @@ import type { Direction } from "../strategy/strategy.types.js";
 import type { InfoClient } from "@nktkas/hyperliquid";
 import { clientOrderId, ExchangeFillUnavailableError } from "../paper-execution/hyperliquid-execution.adapter.js";
 import type {
-  ExchangeFill, ExchangeProtection, ExecutionMode, FillTotals, ProtectiveFill,
+  ExchangeFill, ExchangeProtection, ExecutionMode, FillTotals, FundingCharge, ProtectiveFill,
 } from "./execution-venue.js";
 
 const CANDLE_MS = 300_000;
@@ -153,25 +153,29 @@ export class PaperVenue {
     // Simulated triggers are derived from the journal, so there is nothing to cancel.
   }
 
-  /** Real Hyperliquid funding for the held interval, positive when paid. */
-  private async funding(position: LedgerPosition, endTime: number): Promise<number> {
+  /** Real Hyperliquid funding charges for the held interval, positive when paid. */
+  private async funding(position: LedgerPosition, endTime: number): Promise<FundingCharge[]> {
     try {
       const history = await this.info.fundingHistory({
         coin: position.market,
         startTime: position.openedAt,
         endTime,
       });
-      const rate = history.reduce((total, entry) => {
-        const value = Number(entry.fundingRate);
-        if (!Number.isFinite(value)) throw new Error("Invalid funding rate from Hyperliquid");
-        return total + value;
-      }, 0);
-      const funding = position.quantity * position.entryPrice * rate
-        * (position.direction === "LONG" ? 1 : -1);
-      return Number.isFinite(funding) ? funding : 0;
+      const sign = position.direction === "LONG" ? 1 : -1;
+      return history
+        .filter((entry) => entry.time >= position.openedAt && entry.time <= endTime)
+        .map((entry) => {
+          const rate = Number(entry.fundingRate);
+          if (!Number.isFinite(rate)) throw new Error("Invalid funding rate from Hyperliquid");
+          const amount = position.quantity * position.entryPrice * rate * sign;
+          if (!Number.isFinite(amount) || !Number.isSafeInteger(entry.time) || entry.time <= 0) {
+            throw new Error("Invalid funding charge from Hyperliquid");
+          }
+          return { timestamp: entry.time, amount };
+        });
     } catch (error) {
       this.logger.warn(`Paper funding lookup failed: ${error instanceof Error ? error.message : String(error)}`);
-      return 0;
+      return [];
     }
   }
 
@@ -222,7 +226,8 @@ export class PaperVenue {
         : position.target * (long ? 1 - this.slippage() : 1 + this.slippage());
       const gross = (long ? exitPrice - position.entryPrice : position.entryPrice - exitPrice)
         * position.quantity;
-      const funding = withFunding ? await this.funding(position, candle.closeTime) : 0;
+      const fundingCharges = withFunding ? await this.funding(position, candle.closeTime) : [];
+      const funding = fundingCharges.reduce((total, charge) => total + charge.amount, 0);
       return {
         coin: position.market,
         cloid: stopHit
@@ -234,6 +239,7 @@ export class PaperVenue {
         fee: String(exitPrice * position.quantity * this.feeRate()),
         closedPnl: String(gross),
         funding,
+        fundingCharges,
         time: candle.closeTime,
       };
     }

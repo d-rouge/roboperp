@@ -29,5 +29,7 @@ export interface JournalEvent {
   realizedPnl: number | null;
   /** Funding accrued while the position was open; positive means paid. */
   funding?: number;
+  /** Per-hour funding charges with the exchange timestamp that was debited. */
+  fundingCharges?: { timestamp: number; amount: number }[];
   position: OpenPosition | null;
 }

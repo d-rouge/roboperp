@@ -149,7 +149,7 @@ export class PaperExecutionService {
           await this.journal.append(openEvent);
           await this.journal.append(this.closeEvent(
             position, state.balance - fill.fee,
-            { ...closeFill, funding: 0 }, executableQuote, "EMERGENCY",
+            { ...closeFill, funding: 0, fundingCharges: [] }, executableQuote, "EMERGENCY",
           ));
         } catch (closeError) {
           throw new AggregateError(
@@ -257,7 +257,8 @@ export class PaperExecutionService {
       const notional = fills.reduce((total, fill) => total + Number(fill.px) * Number(fill.sz), 0);
       const fee = fills.reduce((total, fill) => total + Number(fill.fee), 0);
       const gross = fills.reduce((total, fill) => total + Number(fill.closedPnl), 0);
-      const funding = fills.reduce((total, fill) => total + (fill.funding ?? 0), 0);
+      const fundingCharges = fills.flatMap((fill) => fill.fundingCharges ?? []);
+      const funding = fundingCharges.reduce((total, charge) => total + charge.amount, 0);
       const tolerance = this.quantityTolerance(position.sizeDecimals ?? 5);
       if (![quantity, notional, fee, gross, funding].every(Number.isFinite) ||
         quantity <= 0 || Math.abs(quantity - position.quantity) > tolerance) {
@@ -268,7 +269,7 @@ export class PaperExecutionService {
       const reason = stopFill ? "STOP" : "TARGET";
       const event = this.closeEvent(position, state.balance, {
         timestamp: Math.max(...fills.map((fill) => fill.time)),
-        quantity, price: notional / quantity, fee, realizedPnl: gross, funding,
+        quantity, price: notional / quantity, fee, realizedPnl: gross, funding, fundingCharges,
       }, quote, reason);
       await this.journal.append(event);
       return { executed: true, event };
@@ -472,6 +473,7 @@ export class PaperExecutionService {
     fill: {
       timestamp: number; quantity: number; price: number; fee: number;
       realizedPnl: number; funding: number;
+      fundingCharges: { timestamp: number; amount: number }[];
     },
     quote: MarketQuote,
     reason: "STOP" | "TARGET" | "EMERGENCY",
@@ -503,6 +505,7 @@ export class PaperExecutionService {
       slippage: Math.abs(fill.price - observedExit),
       fee: fill.fee,
       funding: fill.funding,
+      fundingCharges: fill.fundingCharges,
       balance: balance + fill.realizedPnl - fill.fee - fill.funding,
       stop: position.stop,
       target: position.target,

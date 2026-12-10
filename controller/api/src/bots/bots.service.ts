@@ -138,6 +138,41 @@ export class BotsService implements OnModuleDestroy {
     return account;
   }
 
+  async getPerformance(name: string, date: string) {
+    const bot = await this.repository.bots().findOne(
+      { _id: name }, { projection: { network: 1, 'settings.execution.mode': 1 } },
+    );
+    if (!bot) return null;
+    if (!bot.network) {
+      throw new ConflictException('Restart the bot to register its network and market');
+    }
+    const events = await this.repository.performanceEvents(name, bot.network, modeOf(bot));
+    const start = Date.parse(`${date}T00:00:00.000Z`);
+    const end = start + 86_400_000;
+    const closes = events.filter((event) => event.type === 'CLOSE');
+    const dayCloses = closes.filter((event) => event.timestamp >= start && event.timestamp < end);
+    const pricePnl = dayCloses.reduce(
+      (total, event) => total + (event.realizedPnl ?? 0) + (event.funding ?? 0), 0,
+    );
+    // Funding is charged hourly, so each charge counts on the day it was debited.
+    const funding = closes
+      .flatMap((event) => event.fundingCharges ?? [])
+      .filter((charge) => charge.timestamp >= start && charge.timestamp < end)
+      .reduce((total, charge) => total + charge.amount, 0);
+    return {
+      date,
+      mode: modeOf(bot),
+      openedTrades: events.filter((event) => event.type === 'OPEN' &&
+        event.timestamp >= start && event.timestamp < end).length,
+      completedTrades: dayCloses.length,
+      wins: dayCloses.filter((event) => (event.realizedPnl ?? 0) > 0).length,
+      losses: dayCloses.filter((event) => (event.realizedPnl ?? 0) < 0).length,
+      pricePnl,
+      funding,
+      realizedPnl: pricePnl - funding,
+    };
+  }
+
   async getMarkets(name: string) {
     const bot = await this.repository.bots().findOne(
       { _id: name }, { projection: { network: 1, 'settings.operationContext': 1 } },

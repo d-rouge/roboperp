@@ -1,0 +1,95 @@
+# Published test stack: two application containers behind a TLS proxy.
+#
+#   traefik     public entrypoint, terminates TLS (Let's Encrypt)
+#   controller  NestJS API + compiled dashboard, the only routable service
+#   bot         Hyperliquid strategy bot, reachable only from the controller
+#
+# MongoDB lives on Atlas, so no database container is defined here. Copy
+# `.env.example` to `.env`, then provide `controller/api/.env` and
+# `sampleBot/.env` before the first `docker compose up -d --build`.
+name: roboperp
+
+services:
+  traefik:
+    image: traefik:v3.5
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedByDefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?set ACME_EMAIL in .env}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      - --log.level=INFO
+      - --accesslog=true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+
+  controller:
+    build:
+      context: .
+      dockerfile: controller/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./controller/api/.env
+    environment:
+      # The bot HTTP API is only reachable on the private backend network.
+      BOT_API_URL: http://bot:3000
+    depends_on:
+      - bot
+    networks:
+      - edge
+      - backend
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.controller.rule: Host(`${CONTROLLER_HOST:?set CONTROLLER_HOST in .env}`)
+      traefik.http.routers.controller.entrypoints: websecure
+      traefik.http.routers.controller.tls: "true"
+      traefik.http.routers.controller.tls.certresolver: letsencrypt
+      traefik.http.routers.controller.middlewares: controller-headers@docker
+      traefik.http.services.controller.loadbalancer.server.port: "3100"
+      traefik.http.middlewares.controller-headers.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.controller-headers.headers.stsIncludeSubdomains: "true"
+      traefik.http.middlewares.controller-headers.headers.forceSTSHeader: "true"
+      traefik.http.middlewares.controller-headers.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.controller-headers.headers.frameDeny: "true"
+      traefik.http.middlewares.controller-headers.headers.referrerPolicy: no-referrer
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  bot:
+    build:
+      context: .
+      dockerfile: sampleBot/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./sampleBot/.env
+    # No ports and no Traefik labels: the bot keeps its exchange credentials and
+    # unauthenticated HTTP API off the public network.
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  edge:
+  backend:
+
+volumes:
+  letsencrypt:

@@ -1,7 +1,9 @@
 # Controller
 
 Local bot controller: a NestJS API in `api/` and a React/Vite dashboard in
-`web/`. The dashboard displays bots registered in the shared MongoDB `bots`
+`web/`. The API serves the compiled dashboard from the same origin, so a
+deployed controller answers both `/` and `/api/*` from one process. The
+dashboard displays bots registered in the shared MongoDB `bots`
 collection. Each card summarizes the market, venue, network, execution mode,
 and a short description. Selecting a bot opens its operating context and the
 settings captured at startup. Each bot defines its own description in code and
@@ -35,7 +37,14 @@ API agent; entries are protected IOC orders with exchange-native
 stop-loss/take-profit orders, and the selected network determines where orders
 are sent. In paper mode no key is required: fills are simulated from real
 market data and never reach an exchange, but Play is still required. Funding is
-accrued with the real hourly rate and fees use the account's taker rate. The execution mode is shown and edited
+accrued with the real hourly rate and fees use the account's taker rate.
+
+`GET /api/bots/:name/performance?date=YYYY-MM-DD` reads the execution journal
+directly, so it works while the bot is offline. It splits *price P&L* from
+*funding*: each hourly funding charge counts on the UTC day it was debited, not
+on the day the trade closed. The configuration page shows today's completed
+trades, price P&L, funding, and net realized P&L in the
+*Strategy allocation & performance* card. The execution mode is shown and edited
 under *Broker & execution* and applies after a bot restart. On the
 configuration page, click an editable value to change it directly
 in its row: strategy, EMA and ATR periods, risk limits, exit rules, broker and
@@ -241,11 +250,16 @@ requests `GET /api/health` and `GET /api/bots` through the Vite proxy to show
 API availability and registered bots. The API listens on `127.0.0.1:3100`
 (optional `PORT` variable). If you change `PORT`, also update the proxy target
 in `web/vite.config.ts`. The API and its health endpoint start without MongoDB,
-but the database must be reachable to load bots. Selecting a card opens
-`/bots/:name/configuration`, which loads the settings from
+but the database must be reachable to load bots and sign users in. Selecting a
+card opens `/bots/:name/configuration`, which loads the settings from
 `GET /api/bots/:name/configuration`.
 The editor saves a complete validated settings object with
 `PUT /api/bots/:name/configuration`.
+
+After `npm run build`, the API also serves the dashboard itself: run it alone
+and open `http://127.0.0.1:3100`. It resolves `web/dist` from its own build
+directory, so keep the workspace layout when deploying. Unknown `/api/*` paths
+still answer JSON instead of the single-page shell.
 
 ## Verification
 
@@ -259,26 +273,38 @@ npm run test:e2e
 The page checks controller API availability and the bot heartbeat; it does not
 measure the operational health of each bot's trading strategy.
 
-## Local access control
+## Authentication
 
-The API binds to `127.0.0.1` and has no user accounts. Because it can start and
-stop exchange strategies, it also accepts an optional shared token:
+The API can start and stop exchange strategies, so a deployed controller
+requires a signed-in user. Login is mandatory when `NODE_ENV=production` or when
+`CONTROLLER_AUTH=required`; set `CONTROLLER_AUTH=disabled` to opt out
+deliberately.
 
-- Leave `CONTROLLER_API_TOKEN` unset for local development: every request is
-  accepted.
-- When `CONTROLLER_API_TOKEN` is set on the API, every request must send it in
-  the `x-controller-token` header. Missing or mismatched tokens get `401` with
-  `Invalid or missing controller token`.
+| Variable | Purpose |
+| --- | --- |
+| `CONTROLLER_AUTH` | `required` or `disabled`; defaults to `required` in production |
+| `CONTROLLER_ADMIN_USERNAME` | Account seeded at startup; defaults to `admin` |
+| `CONTROLLER_ADMIN_PASSWORD` | Required when login is enabled; at least 16 characters |
+| `CONTROLLER_SESSION_HOURS` | Session lifetime, 1-336; defaults to 12 |
+| `COOKIE_SECURE` | Marks the session cookie `Secure`; defaults to `true` in production |
 
-The dashboard never sees the token. The Vite dev proxy reads
-`CONTROLLER_API_TOKEN` from its own environment and adds the header, so start
-both processes with the same value:
+The environment is the source of truth for that account: each start verifies the
+stored password and rehashes it only when the configured value changed, so
+rotating `CONTROLLER_ADMIN_PASSWORD` needs a restart only.
 
-```sh
-CONTROLLER_API_TOKEN=local-secret npm run dev:api
-CONTROLLER_API_TOKEN=local-secret npm run dev:web
-```
+Login uses `POST /api/auth/login` with `{ "username", "password" }`. On success
+the API sets an `HttpOnly`, `SameSite=Strict` session cookie and returns
+`{ "user": { "username" } }`. Passwords are stored as salted scrypt hashes and
+the session token is kept only as a SHA-256 digest in the `auth_sessions`
+collection, which expires through a TTL index. Failed attempts are throttled per
+address and account. `POST /api/auth/logout` deletes the session, and
+`GET /api/auth/session` reports `{ authRequired, user }` so the dashboard knows
+whether to show the sign-in page.
 
-Clients that call the API directly must send the header themselves. The token is
-compared in constant time and only protects local access; it is not a substitute
-for network isolation or a reverse proxy with TLS.
+Only `GET /api/health` and the `/api/auth/*` routes are reachable without a
+session. Unsafe requests from a different `Origin` are rejected, and the
+dashboard and the API share one origin so the cookie never crosses a host
+boundary. The controller binds to `127.0.0.1` unless `HOST` is set; a published
+deployment sets `HOST=0.0.0.0` and terminates TLS in a reverse proxy. When that
+proxy is the only entrypoint, keep `TRUST_PROXY` at its default of `1` so
+forwarded client addresses are honoured.

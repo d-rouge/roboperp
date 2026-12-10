@@ -79,6 +79,21 @@ export class ObservabilityService {
     const end = start + 86_400_000;
     const closed = state.closedTrades.filter((trade) =>
       trade.timestamp >= start && trade.timestamp < end);
+    const events = await this.journal.list(
+      this.config.getOrThrow<string>("BOT_NAME"),
+      this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+      this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"),
+    );
+    const closes = events.filter((event) => event.type === "CLOSE");
+    // Funding is debited hourly: attribute each charge to its own UTC day
+    // instead of the day the trade happens to close.
+    const pricePnl = closes
+      .filter((event) => event.timestamp >= start && event.timestamp < end)
+      .reduce((total, event) => total + (event.realizedPnl ?? 0) + (event.funding ?? 0), 0);
+    const funding = closes
+      .flatMap((event) => event.fundingCharges ?? [])
+      .filter((charge) => charge.timestamp >= start && charge.timestamp < end)
+      .reduce((total, charge) => total + charge.amount, 0);
     return {
       date,
       openedTrades: state.openedAt.filter((timestamp) =>
@@ -86,7 +101,9 @@ export class ObservabilityService {
       completedTrades: closed.length,
       wins: closed.filter((trade) => trade.pnl > 0).length,
       losses: closed.filter((trade) => trade.pnl < 0).length,
-      realizedPnl: closed.reduce((total, trade) => total + trade.pnl, 0),
+      pricePnl,
+      funding,
+      realizedPnl: pricePnl - funding,
       totalCompletedTrades: state.closedTrades.length,
       currentBalance: state.balance,
     };
