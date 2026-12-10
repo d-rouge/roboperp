@@ -1,0 +1,30 @@
+# Copy to `group_vars/all.yml` (git-ignored) and fill in real values.
+# Values that end up in the controller or bot environment are written with
+# mode 0600 on the server and never printed by Ansible.
+
+controller_host: controller.example.xyz
+acme_email: ops@example.com
+controller_image: ghcr.io/d-rouge/roboperp/controller:latest
+bot_image: ghcr.io/d-rouge/roboperp/bot:latest
+
+# Both containers use the same Atlas database.
+mongo_uri: mongodb+srv://user:password@cluster.example.mongodb.net/samplebot
+
+controller_admin_username: admin
+controller_admin_password: replace-with-at-least-16-characters
+controller_session_hours: 12
+
+bot_name: sampleBot
+bot_display_name: RoboPerp
+hyperliquid_network: testnet
+hyperliquid_account_address: "0xc60A35cfCf13374C588e156e7d52459125Ff5D03"
+hyperliquid_agent_address: "0x0A778F4ab7546793FE6d7bD4fD321C08B7947664"
+# Leave empty for paper trading; required for exchange execution.
+hyperliquid_agent_private_key: ""
+execution_mode: paper
+paper_capital_usd: 10000
+
+# Open 22/80/443 with ufw. Enable only when ufw is already installed.
+manage_firewall: false
+
+stack_dir: /opt/roboperp

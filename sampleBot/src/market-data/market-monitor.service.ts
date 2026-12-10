@@ -1,9 +1,10 @@
-import { Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, Optional, type OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { StrategyService } from "../strategy/strategy.service.js";
 import type { StrategyAnalysis } from "../strategy/strategy.types.js";
 import { CandleHistoryService } from "./candle-history.service.js";
 import type { CandleInterval, MarketCandle } from "./market-data.types.js";
+import { BotLogService } from "../observability/bot-log.service.js";
 
 @Injectable()
 export class MarketMonitorService implements OnModuleDestroy {
@@ -20,6 +21,7 @@ export class MarketMonitorService implements OnModuleDestroy {
     private readonly market: CandleHistoryService,
     private readonly strategy: StrategyService,
     private readonly config: ConfigService,
+    @Optional() private readonly logs?: BotLogService,
   ) {}
 
   start(): void {
@@ -33,6 +35,9 @@ export class MarketMonitorService implements OnModuleDestroy {
       intervalMs: interval,
       mode: "read_only",
     }));
+    void this.logs?.record("info", "market_monitor_started", {
+      market: this.marketName, intervalMs: interval,
+    });
     this.schedule(0);
   }
 
@@ -107,6 +112,9 @@ export class MarketMonitorService implements OnModuleDestroy {
         trendLastCloseTime: lastTrendClose,
         signalLastCloseTime: lastSignalClose,
       }));
+      void this.logs?.record("warn", "market_gap", {
+        trendLastCloseTime: lastTrendClose, signalLastCloseTime: lastSignalClose,
+      });
       await this.reload(now, "resync");
       return;
     }
@@ -150,6 +158,9 @@ export class MarketMonitorService implements OnModuleDestroy {
         interval,
         candleOpenTime: previous.openTime,
       }));
+      void this.logs?.record("warn", "market_revision", {
+        interval, candleOpenTime: previous.openTime,
+      });
       return null;
     }
     return [...current.slice(1), latest[1]];
@@ -217,5 +228,10 @@ export class MarketMonitorService implements OnModuleDestroy {
       message: failure.message,
       cause: failure.cause instanceof Error ? failure.cause.message : undefined,
     }));
+    void this.logs?.record("error", "market_monitor_error", {
+      source,
+      message: failure.message,
+      cause: failure.cause instanceof Error ? failure.cause.message : undefined,
+    });
   }
 }

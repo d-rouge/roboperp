@@ -382,10 +382,25 @@ per-settlement funding charges. The journal is therefore self-contained even
 though `market_candles` is a rolling cache, not an archive.
 
 Operational events (`strategy_started`, `strategy_stopped`,
-`strategy_execution`, `strategy_execution_error`) are stored in `bot_events`
-with the bot, network, and execution mode; entries older than 14 days expire.
-`GET /logs?limit=` returns the recent history, so a failed or skipped trade can
-be reviewed next to its candles.
+`strategy_execution`, `strategy_execution_error`, and market-monitor
+`market_gap`/`market_revision`/`market_monitor_error`) are stored in
+`bot_events` with the bot, network, and execution mode. `BOT_LOG_RETENTION_DAYS`
+controls expiry; the default `0` keeps them forever so they can be analyzed,
+and any positive value installs a TTL index. `GET /logs?limit=` returns the
+recent history, so a failed or skipped trade can be reviewed next to its
+candles.
+
+Direct queries for analysis:
+
+```js
+// Errors in the last day
+db.bot_events.find({ level: "error", timestamp: { $gte: new Date(Date.now() - 864e5) } })
+// What the runner did over a day, oldest first
+db.bot_events.find({ event: { $in: ["strategy_started", "strategy_stopped", "strategy_execution"] } })
+  .sort({ timestamp: 1 })
+// Logs recorded around a specific trade
+db.bot_events.find({ timestamp: { $gte: new Date(OPENED_AT - 300e3), $lte: new Date(CLOSED_AT + 60e3) } })
+```
 
 Both modes start from Play: the strategy never opens a position on its own.
 Play requires the bot to be online and the strategy to be compatible; only

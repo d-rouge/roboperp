@@ -1,0 +1,137 @@
+---
+# Provisions a single VPS and deploys the stack described by compose.yaml.
+#
+# It assumes the images are already published by the Containers workflow, and
+# that the host name resolves to this server with ports 80/443 reachable.
+- name: Deploy the roboperp test stack
+  hosts: roboperp
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Require valid deployment values
+      ansible.builtin.assert:
+        that:
+          - "controller_host is defined and controller_host | length > 0"
+          - "acme_email is defined and '@' in acme_email"
+          - "mongo_uri is defined"
+          - "mongo_uri.startswith('mongodb://') or mongo_uri.startswith('mongodb+srv://')"
+          # No quotes, spaces, '#' or newlines: the value is written to a dotenv
+          # file verbatim and must survive Compose parsing.
+          - "controller_admin_password is match('^[-A-Za-z0-9._~!$%^&*+=:?]{16,64}$')"
+          - "hyperliquid_network in ['testnet', 'mainnet']"
+          - "hyperliquid_account_address is defined and hyperliquid_account_address | length > 0"
+          - "hyperliquid_agent_address is defined and hyperliquid_agent_address | length > 0"
+          - "execution_mode in ['paper', 'exchange']"
+          - "execution_mode == 'paper' or (hyperliquid_agent_private_key | length > 0)"
+        fail_msg: >-
+          Invalid deployment values. Copy group_vars/all.yml.example to
+          group_vars/all.yml and fill in the required entries (see README.md).
+          controller_admin_password must be 16-64 characters from
+          A-Z a-z 0-9 . _ ~ ! $ % ^ & * + = : ?
+
+  tasks:
+    - name: Install Docker Engine and the Compose plugin
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-v2
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Keep Docker running and enabled at boot
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Allow the deploy user to run Compose without sudo
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Create the stack directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0750"
+      loop:
+        - "{{ stack_dir }}"
+        - "{{ stack_dir }}/controller/api"
+        - "{{ stack_dir }}/sampleBot"
+
+    - name: Copy the Compose description
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../compose.yaml"
+        dest: "{{ stack_dir }}/compose.yaml"
+        mode: "0640"
+
+    - name: Write the Compose environment
+      ansible.builtin.template:
+        src: stack.env.j2
+        dest: "{{ stack_dir }}/.env"
+        mode: "0600"
+
+    - name: Write the controller environment
+      ansible.builtin.template:
+        src: controller.env.j2
+        dest: "{{ stack_dir }}/controller/api/.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Write the bot environment
+      ansible.builtin.template:
+        src: bot.env.j2
+        dest: "{{ stack_dir }}/sampleBot/.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Open SSH, HTTP and HTTPS in ufw
+      ansible.builtin.command: "ufw allow {{ item }}"
+      loop:
+        - 22/tcp
+        - 80/tcp
+        - 443/tcp
+      register: ufw_rule
+      changed_when: "'Skipping' not in ufw_rule.stdout"
+      when: manage_firewall | default(false) | bool
+
+    - name: Pull the published images
+      ansible.builtin.command:
+        cmd: docker compose pull
+        chdir: "{{ stack_dir }}"
+      register: compose_pull
+      changed_when: "'Downloaded' in compose_pull.stdout or 'Pulled' in compose_pull.stdout"
+
+    # Compose recreates only the containers whose configuration changed,
+    # including a newer image pulled above.
+    - name: Reconcile the running stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans
+        chdir: "{{ stack_dir }}"
+      register: compose_up
+      changed_when: >-
+        'Started' in compose_up.stdout or 'Recreated' in compose_up.stdout
+        or 'Created' in compose_up.stdout
+
+    - name: Wait for the public health endpoint
+      ansible.builtin.uri:
+        url: "https://{{ controller_host }}/api/health"
+        status_code: 200
+      register: health
+      until: health.status == 200
+      retries: 24
+      delay: 5
+      delegate_to: localhost
+      become: false
+
+    - name: Report the deployed revision
+      ansible.builtin.debug:
+        msg: >-
+          Stack deployed on {{ inventory_hostname }} at https://{{ controller_host }}
+          ({{ 'testnet' if hyperliquid_network == 'testnet' else 'mainnet' }},
+          {{ execution_mode }} execution, strategy paused).

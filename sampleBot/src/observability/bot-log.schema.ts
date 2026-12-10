@@ -23,5 +23,6 @@ export const BotEventSchema = new Schema<BotLogEntry>({
 }, { collection: "bot_events", strict: "throw", versionKey: false });
 
 BotEventSchema.index({ botName: 1, network: 1, mode: 1, _id: -1 });
-// Operational logs are a recent-history aid, not an audit archive.
-BotEventSchema.index({ timestamp: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60 });
+BotEventSchema.index({ level: 1, _id: -1 });
+// Retention is applied by BotLogService from BOT_LOG_RETENTION_DAYS so logs
+// can be kept indefinitely for analysis (0 = no expiry).

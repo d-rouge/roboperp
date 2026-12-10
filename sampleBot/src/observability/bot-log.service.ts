@@ -1,17 +1,36 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import type { Model } from "mongoose";
 import { ConfigService } from "@nestjs/config";
 import { BOT_EVENT_MODEL, type BotLogEntry } from "./bot-log.schema.js";
 
 @Injectable()
-export class BotLogService {
+export class BotLogService implements OnModuleInit {
   private readonly logger = new Logger(BotLogService.name);
 
   constructor(
     @InjectModel(BOT_EVENT_MODEL) private readonly events: Model<BotLogEntry>,
     private readonly config: ConfigService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    const days = this.config.get<number>("BOT_LOG_RETENTION_DAYS") ?? 0;
+    if (!Number.isInteger(days) || days < 0) {
+      throw new Error("Invalid BOT_LOG_RETENTION_DAYS");
+    }
+    await this.events.init();
+    const collection = this.events.collection;
+    // A previous TTL is replaced so retention follows the configuration.
+    const indexes = await collection.indexes().catch(() => []);
+    for (const index of indexes) {
+      if (index.expireAfterSeconds !== undefined) {
+        await collection.dropIndex(index.name!).catch(() => undefined);
+      }
+    }
+    if (days > 0) {
+      await collection.createIndex({ timestamp: 1 }, { expireAfterSeconds: days * 86_400 });
+    }
+  }
 
   /**
    * Persists an operational event for later trade review. Logging must never

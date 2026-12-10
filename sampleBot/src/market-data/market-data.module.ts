@@ -7,6 +7,7 @@ import { StrategyModule } from "../strategy/strategy.module.js";
 import { MarketMonitorService } from "./market-monitor.service.js";
 import { CandleCacheService } from "./candle-cache.service.js";
 import { CandleHistoryService } from "./candle-history.service.js";
+import { BotLogModule } from "../observability/bot-log.module.js";
 
 export function marketInfoClient(config: ConfigService): InfoClient {
   return new InfoClient({
@@ -18,7 +19,7 @@ export function marketInfoClient(config: ConfigService): InfoClient {
 }
 
 @Module({
-  imports: [StrategyModule],
+  imports: [StrategyModule, BotLogModule],
   providers: [
     {
       provide: MARKET_INFO_CLIENT,
