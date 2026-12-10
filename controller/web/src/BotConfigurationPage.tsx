@@ -426,7 +426,7 @@ function BotConfigurationPage() {
                             <dd>{currency(performance.data.pricePnl)}</dd>
                           </div>
                           <div className="setting-row">
-                            <dt>Funding</dt>
+                            <dt>Funding (settled)</dt>
                             <dd>{currency(performance.data.funding)}</dd>
                           </div>
                           <div className="setting-row">
@@ -439,7 +439,7 @@ function BotConfigurationPage() {
                   </div>
                   <p className="settings-note">
                     Leverage changes apply in isolated mode after restart. Play submits protected IOC orders to the configured network.
-                    Funding is debited hourly and attributed to the UTC day of each charge, so it may land before the trade closes.
+                    Funding is debited hourly by the venue and attributed to the UTC day of each charge, so it may land before the trade closes. Only settled charges from closed trades are included.
                   </p>
                 </section>
               ))}

@@ -28,10 +28,6 @@ export interface FundingCharge {
 export interface ProtectiveFill {
   coin: string;
   cloid?: `0x${string}`;
-  /** Funding accrued since entry, positive when the position pays. */
-  funding?: number;
-  /** Per-hour funding charges, each attributed to its own exchange timestamp. */
-  fundingCharges?: FundingCharge[];
   oid: number;
   px: string;
   sz: string;
@@ -85,5 +81,7 @@ export interface ExecutionVenue {
     startTime: number,
     clientOrderIds: `0x${string}`[],
   ): Promise<ProtectiveFill[]>;
+  /** Real funding debits for the interval, each with the exchange hour. */
+  fundingCharges(market: string, startTime: number, endTime: number): Promise<FundingCharge[]>;
   cancelByClientOrderIds(market: string, clientOrderIds: `0x${string}`[]): Promise<void>;
 }

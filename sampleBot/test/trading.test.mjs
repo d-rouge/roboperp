@@ -110,6 +110,7 @@ function fakeExchange(feeRate = () => settings.FEE_BPS) {
   const exits = [];
   return {
     async prepareMarket(market) { return market === "SOL" ? 2 : 5; },
+    async fundingCharges() { return []; },
     async availableUsd() { return 10_000; },
     async positionSize() { return positionSize; },
     async executeIoc(market, direction, quote, quantity, reduceOnly, orderClientId) {

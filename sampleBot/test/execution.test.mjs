@@ -3,13 +3,26 @@ import { test } from "node:test";
 import { ExchangeClient, InfoClient } from "@nktkas/hyperliquid";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  clientOrderId, ExchangeFillUnavailableError, HyperliquidExecutionAdapter,
+  clientOrderId, fundingChargesFromUpdates, ExchangeFillUnavailableError,
+  HyperliquidExecutionAdapter,
 } from "../dist/paper-execution/hyperliquid-execution.adapter.js";
 
 const privateKey = `0x${"1".padStart(64, "0")}`;
 const agentAddress = privateKeyToAccount(privateKey).address;
 const accountAddress = "0xc60A35cfCf13374C588e156e7d52459125Ff5D03";
 const universe = [{ name: "BTC", isDelisted: false, maxLeverage: 50, szDecimals: 3 }];
+
+test("maps hyperliquid funding deltas to positive-cost charges", () => {
+  const charges = fundingChargesFromUpdates([
+    { time: 1_800_000_000_000, delta: { coin: "BTC", usdc: "-0.25" } },
+    { time: 1_800_003_600_000, delta: { coin: "BTC", usdc: "0.10" } },
+    { time: 1_800_007_200_000, delta: { coin: "ETH", usdc: "-1" } },
+  ], "BTC");
+  assert.deepEqual(charges, [
+    { timestamp: 1_800_000_000_000, amount: 0.25 },
+    { timestamp: 1_800_003_600_000, amount: -0.1 },
+  ]);
+});
 
 function config(overrides = {}) {
   const values = {

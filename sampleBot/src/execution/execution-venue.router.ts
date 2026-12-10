@@ -4,7 +4,8 @@ import type { MarketQuote } from "../market-data/market-data.types.js";
 import type { Direction } from "../strategy/strategy.types.js";
 import { HyperliquidExecutionAdapter } from "../paper-execution/hyperliquid-execution.adapter.js";
 import type {
-  ExchangeFill, ExchangeProtection, ExecutionMode, ExecutionVenue, FillTotals, ProtectiveFill,
+  ExchangeFill, ExchangeProtection, ExecutionMode, ExecutionVenue, FillTotals, FundingCharge,
+  ProtectiveFill,
 } from "./execution-venue.js";
 import { PaperVenue } from "./paper-venue.js";
 
@@ -68,6 +69,10 @@ export class ExecutionVenueRouter implements ExecutionVenue {
     market: string, startTime: number, clientOrderIds: `0x${string}`[],
   ): Promise<ProtectiveFill[]> {
     return this.venue().protectiveFills(market, startTime, clientOrderIds);
+  }
+
+  fundingCharges(market: string, startTime: number, endTime: number): Promise<FundingCharge[]> {
+    return this.venue().fundingCharges(market, startTime, endTime);
   }
 
   cancelByClientOrderIds(market: string, clientOrderIds: `0x${string}`[]): Promise<void> {

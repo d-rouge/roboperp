@@ -43,8 +43,9 @@ accrued with the real hourly rate and fees use the account's taker rate.
 directly, so it works while the bot is offline. It splits *price P&L* from
 *funding*: each hourly funding charge counts on the UTC day it was debited, not
 on the day the trade closed. The configuration page shows today's completed
-trades, price P&L, funding, and net realized P&L in the
-*Strategy allocation & performance* card. The execution mode is shown and edited
+trades, price P&L, settled funding, and net realized P&L in the
+*Strategy allocation & performance* card. Funding on a position that is still
+open is not settled yet, so it appears only after the trade closes. The execution mode is shown and edited
 under *Broker & execution* and applies after a bot restart. On the
 configuration page, click an editable value to change it directly
 in its row: strategy, EMA and ATR periods, risk limits, exit rules, broker and

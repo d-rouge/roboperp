@@ -98,7 +98,15 @@ own environment files. The controller never stores or receives the bot's agent
 private key; the bot never publishes a port.
 
 1. Copy `.env.example` to `.env` and set `ACME_EMAIL` and `CONTROLLER_HOST`. The
-   host must resolve to the server and reach ports 80/443 for the ACME challenge.
+   host must resolve to the server and reach ports 80/443 for the ACME challenge,
+   and its TLD must be in the public DNS root zone (an ICANN TLD such as `.com`,
+   `.xyz`, `.io`): Let's Encrypt cannot issue certificates for onchain names such
+   as `.crypto` or `.x`. Confirm the record before the first start:
+
+   ```bash
+   dig +short controller.example.com   # must print the server's public IP
+   ```
+
 2. Copy `controller/api/.env.example` to `controller/api/.env` and set
    `MONGODB_URI`, `CONTROLLER_ADMIN_PASSWORD`, and keep `COOKIE_SECURE=true`.
 3. Update `sampleBot/.env` for the deployment: an Atlas `mongodb+srv` URI, the
@@ -108,6 +116,35 @@ private key; the bot never publishes a port.
 
 ```bash
 docker compose up -d --build
+```
+
+### Published images
+
+`.github/workflows/containers.yml` builds both images on every pull request
+(build only) and publishes them to the GitHub Container Registry on `main`, on
+`v*` tags, and on manual dispatch:
+
+```
+ghcr.io/<owner>/<repo>/bot          latest, main, sha-<commit>, v1.2.3
+ghcr.io/<owner>/<repo>/controller   latest, main, sha-<commit>, v1.2.3
+```
+
+The workflow builds `linux/amd64`; set the repository variable
+`CONTAINER_PLATFORMS` to `linux/amd64,linux/arm64` for an ARM host. Packages are
+private by default: either log the server in
+(`echo "$TOKEN" | docker login ghcr.io -u <user> --password-stdin`) or make both
+packages public in the package settings.
+
+To deploy a published build instead of building on the server, point Compose at
+the registry images and pull:
+
+```bash
+cat >> .env <<'EOF'
+CONTROLLER_IMAGE=ghcr.io/OWNER/REPO/controller:latest
+BOT_IMAGE=ghcr.io/OWNER/REPO/bot:latest
+EOF
+docker compose pull
+docker compose up -d
 ```
 
 Both images build from the repository root because the workspaces share one

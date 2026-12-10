@@ -7,7 +7,7 @@ import type { Direction } from "../strategy/strategy.types.js";
 import type { MarketQuote } from "../market-data/market-data.types.js";
 
 import type {
-  ExchangeFill, ExchangeProtection, ExecutionVenue, ProtectiveFill,
+  ExchangeFill, ExchangeProtection, ExecutionVenue, FundingCharge, ProtectiveFill,
 } from "../execution/execution-venue.js";
 
 export type {
@@ -19,6 +19,21 @@ export class ExchangeFillUnavailableError extends Error {
     super(`Hyperliquid fill ${orderId} is not yet available`);
     this.name = "ExchangeFillUnavailableError";
   }
+}
+
+/** Hyperliquid reports the USDC delta: a negative delta is a funding cost. */
+export function fundingChargesFromUpdates(
+  updates: readonly { time: number; delta: { coin: string; usdc: string } }[],
+  market: string,
+): FundingCharge[] {
+  return updates
+    .filter((update) => update.delta.coin === market)
+    .map((update) => {
+      const usdc = Number(update.delta.usdc);
+      if (!Number.isFinite(usdc)) throw new Error("Invalid Hyperliquid funding update");
+      return { timestamp: update.time, amount: -usdc };
+    })
+    .filter((charge) => Number.isFinite(charge.amount) && Number.isSafeInteger(charge.timestamp));
 }
 
 export function clientOrderId(value: string): `0x${string}` {
@@ -243,6 +258,18 @@ export class HyperliquidExecutionAdapter implements ExecutionVenue {
       throw new Error("Invalid perpetual available balance from Hyperliquid");
     }
     return available;
+  }
+
+  async fundingCharges(
+    market: string, startTime: number, endTime: number,
+  ): Promise<FundingCharge[]> {
+    const { info } = this.clients();
+    const updates = await info.userFunding({
+      user: this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS"),
+      startTime,
+      endTime,
+    });
+    return fundingChargesFromUpdates(updates, market);
   }
 
   async protectiveFills(

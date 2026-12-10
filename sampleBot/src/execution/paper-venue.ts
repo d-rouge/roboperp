@@ -79,7 +79,7 @@ export class PaperVenue {
     const position = await this.ledger();
     if (position) {
       this.pendingEntry = null;
-      if (await this.protectiveFill(position, false)) return 0;
+      if (await this.protectiveFill(position)) return 0;
       return position.quantity * (position.direction === "LONG" ? 1 : -1);
     }
     // The service sizes the entry before its journal event exists, so report
@@ -145,8 +145,16 @@ export class PaperVenue {
     const position = await this.ledger();
     if (!position || position.market !== market) return [];
     if (!position.protectiveClientOrderIds.some((id) => clientOrderIds.includes(id))) return [];
-    const fill = await this.protectiveFill(position, true);
+    const fill = await this.protectiveFill(position);
     return fill ? [fill] : [];
+  }
+
+  async fundingCharges(
+    market: string, startTime: number, endTime: number,
+  ): Promise<FundingCharge[]> {
+    const position = await this.ledger();
+    if (!position || position.market !== market) return [];
+    return this.funding(position, startTime, endTime);
   }
 
   async cancelByClientOrderIds(): Promise<void> {
@@ -154,16 +162,20 @@ export class PaperVenue {
   }
 
   /** Real Hyperliquid funding charges for the held interval, positive when paid. */
-  private async funding(position: LedgerPosition, endTime: number): Promise<FundingCharge[]> {
+  private async funding(
+    position: LedgerPosition, startTime: number, endTime: number,
+  ): Promise<FundingCharge[]> {
     try {
+      const from = Math.max(startTime, position.openedAt);
+      if (from > endTime) return [];
       const history = await this.info.fundingHistory({
         coin: position.market,
-        startTime: position.openedAt,
+        startTime: from,
         endTime,
       });
       const sign = position.direction === "LONG" ? 1 : -1;
       return history
-        .filter((entry) => entry.time >= position.openedAt && entry.time <= endTime)
+        .filter((entry) => entry.time >= from && entry.time <= endTime)
         .map((entry) => {
           const rate = Number(entry.fundingRate);
           if (!Number.isFinite(rate)) throw new Error("Invalid funding rate from Hyperliquid");
@@ -206,9 +218,7 @@ export class PaperVenue {
     return position;
   }
 
-  private async protectiveFill(
-    position: LedgerPosition, withFunding: boolean,
-  ): Promise<ProtectiveFill | null> {
+  private async protectiveFill(position: LedgerPosition): Promise<ProtectiveFill | null> {
     const elapsed = Date.now() - position.openedAt;
     const count = Math.min(
       MAX_EVALUATED_CANDLES,
@@ -226,8 +236,6 @@ export class PaperVenue {
         : position.target * (long ? 1 - this.slippage() : 1 + this.slippage());
       const gross = (long ? exitPrice - position.entryPrice : position.entryPrice - exitPrice)
         * position.quantity;
-      const fundingCharges = withFunding ? await this.funding(position, candle.closeTime) : [];
-      const funding = fundingCharges.reduce((total, charge) => total + charge.amount, 0);
       return {
         coin: position.market,
         cloid: stopHit
@@ -238,8 +246,6 @@ export class PaperVenue {
         sz: String(position.quantity),
         fee: String(exitPrice * position.quantity * this.feeRate()),
         closedPnl: String(gross),
-        funding,
-        fundingCharges,
         time: candle.closeTime,
       };
     }

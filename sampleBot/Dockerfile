@@ -4,7 +4,8 @@
 ARG NODE_VERSION=22-alpine
 
 FROM node:${NODE_VERSION} AS build
-WORKDIR /app
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
 ENV NODE_ENV=development
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node strategies/package.json ./strategies/
@@ -19,7 +20,8 @@ RUN npm run build --workspace @algo-trading/strategies \
  && npm run build --workspace samplebot
 
 FROM node:${NODE_VERSION} AS production-dependencies
-WORKDIR /app
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
 ENV NODE_ENV=production
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node strategies/package.json ./strategies/
@@ -35,13 +37,14 @@ LABEL org.opencontainers.image.title="roboperp-bot" \
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000
-WORKDIR /app
-COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
-COPY --from=build --chown=node:node /app/strategies/package.json ./strategies/package.json
-COPY --from=build --chown=node:node /app/strategies/dist ./strategies/dist
-COPY --from=build --chown=node:node /app/sampleBot/package.json ./sampleBot/package.json
-COPY --from=build --chown=node:node /app/sampleBot/dist ./sampleBot/dist
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
+COPY --from=production-dependencies --chown=node:node /home/node/app/node_modules ./node_modules
+COPY --from=build --chown=node:node /home/node/app/package.json /home/node/app/package-lock.json ./
+COPY --from=build --chown=node:node /home/node/app/strategies/package.json ./strategies/package.json
+COPY --from=build --chown=node:node /home/node/app/strategies/dist ./strategies/dist
+COPY --from=build --chown=node:node /home/node/app/sampleBot/package.json ./sampleBot/package.json
+COPY --from=build --chown=node:node /home/node/app/sampleBot/dist ./sampleBot/dist
 USER node
 # The bot HTTP API is unauthenticated: keep it on the private container
 # network and never publish this port.

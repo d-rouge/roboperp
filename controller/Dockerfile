@@ -4,7 +4,8 @@
 ARG NODE_VERSION=22-alpine
 
 FROM node:${NODE_VERSION} AS build
-WORKDIR /app
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
 ENV NODE_ENV=development
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node strategies/package.json ./strategies/
@@ -20,7 +21,8 @@ RUN npm run build --workspace @algo-trading/strategies \
  && npm run build --workspace @controller/api
 
 FROM node:${NODE_VERSION} AS production-dependencies
-WORKDIR /app
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
 ENV NODE_ENV=production
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node strategies/package.json ./strategies/
@@ -35,15 +37,16 @@ LABEL org.opencontainers.image.title="roboperp-controller" \
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3100
-WORKDIR /app
-COPY --from=production-dependencies --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
-COPY --from=build --chown=node:node /app/strategies/package.json ./strategies/package.json
-COPY --from=build --chown=node:node /app/strategies/dist ./strategies/dist
-COPY --from=build --chown=node:node /app/controller/api/package.json ./controller/api/package.json
-COPY --from=build --chown=node:node /app/controller/api/dist ./controller/api/dist
+WORKDIR /home/node/app
+RUN chown node:node /home/node/app
+COPY --from=production-dependencies --chown=node:node /home/node/app/node_modules ./node_modules
+COPY --from=build --chown=node:node /home/node/app/package.json /home/node/app/package-lock.json ./
+COPY --from=build --chown=node:node /home/node/app/strategies/package.json ./strategies/package.json
+COPY --from=build --chown=node:node /home/node/app/strategies/dist ./strategies/dist
+COPY --from=build --chown=node:node /home/node/app/controller/api/package.json ./controller/api/package.json
+COPY --from=build --chown=node:node /home/node/app/controller/api/dist ./controller/api/dist
 # The API resolves the dashboard relative to its own dist directory.
-COPY --from=build --chown=node:node /app/controller/web/dist ./controller/web/dist
+COPY --from=build --chown=node:node /home/node/app/controller/web/dist ./controller/web/dist
 USER node
 EXPOSE 3100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

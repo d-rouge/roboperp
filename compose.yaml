@@ -11,7 +11,7 @@ name: roboperp
 
 services:
   traefik:
-    image: traefik:v3.5
+    image: traefik:v3.6
     restart: unless-stopped
     command:
       - --providers.docker=true
@@ -24,6 +24,9 @@ services:
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge=true
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      # Dry run against the staging CA while DNS is still propagating; remove the
+      # # and restart to avoid the production validation rate limit:
+      # - --certificatesresolvers.letsencrypt.acme.caserver=https://acme-staging-v02.api.letsencrypt.org/directory
       - --log.level=INFO
       - --accesslog=true
     ports:
@@ -38,6 +41,7 @@ services:
       - no-new-privileges:true
 
   controller:
+    image: ${CONTROLLER_IMAGE:-roboperp-controller:local}
     build:
       context: .
       dockerfile: controller/Dockerfile
@@ -72,6 +76,7 @@ services:
       - ALL
 
   bot:
+    image: ${BOT_IMAGE:-roboperp-bot:local}
     build:
       context: .
       dockerfile: sampleBot/Dockerfile

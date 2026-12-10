@@ -257,7 +257,12 @@ export class PaperExecutionService {
       const notional = fills.reduce((total, fill) => total + Number(fill.px) * Number(fill.sz), 0);
       const fee = fills.reduce((total, fill) => total + Number(fill.fee), 0);
       const gross = fills.reduce((total, fill) => total + Number(fill.closedPnl), 0);
-      const fundingCharges = fills.flatMap((fill) => fill.fundingCharges ?? []);
+      // Funding is a venue ledger update: paper computes it, exchange reports
+      // the real hourly debits with their own timestamps.
+      const closeTime = Math.max(...fills.map((fill) => fill.time));
+      const fundingCharges = await this.exchange.fundingCharges(
+        position.market, position.openedAt, closeTime,
+      );
       const funding = fundingCharges.reduce((total, charge) => total + charge.amount, 0);
       const tolerance = this.quantityTolerance(position.sizeDecimals ?? 5);
       if (![quantity, notional, fee, gross, funding].every(Number.isFinite) ||
@@ -268,7 +273,7 @@ export class PaperExecutionService {
         fill.cloid === position.protectiveClientOrderIds?.[0]);
       const reason = stopFill ? "STOP" : "TARGET";
       const event = this.closeEvent(position, state.balance, {
-        timestamp: Math.max(...fills.map((fill) => fill.time)),
+        timestamp: closeTime,
         quantity, price: notional / quantity, fee, realizedPnl: gross, funding, fundingCharges,
       }, quote, reason);
       await this.journal.append(event);

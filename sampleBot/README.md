@@ -361,7 +361,10 @@ selects an implementation from `settings.execution.mode` (seeded from
   timestamp that was debited, so performance attributes it to the right UTC
   day, and the total is netted from realized P&L.
 - `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
-  exchange-native stop/target triggers on the configured network.
+  exchange-native stop/target triggers on the configured network. On close it
+  reads the account's real funding ledger (`userFunding`) and records each
+  hourly debit with its exchange timestamp, so realized P&L includes exactly
+  what the exchange charged.
 
 `execution_events` records `mode`, and the unique indexes include it, so paper
 and exchange runs never mix PnL, limits, or performance. Events written before
