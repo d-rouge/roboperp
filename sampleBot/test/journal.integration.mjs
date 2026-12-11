@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { NestFactory } from "@nestjs/core";
+import { ConfigService } from "@nestjs/config";
 import { getConnectionToken } from "@nestjs/mongoose";
 import { createConnection } from "mongoose";
 
@@ -20,6 +21,9 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
     const paper = app.get(PaperExecutionService);
     const journal = app.get(JournalService);
+    // Use the app's configured network, not a hard-coded one: CI has no .env
+    // and therefore defaults to mainnet, while a local .env may select testnet.
+    const network = app.get(ConfigService).getOrThrow("HYPERLIQUID_NETWORK");
     // Startup forces Play off; a direct execution is still a real entry and
     // must be authorized by the same guard as a runner-driven one.
     await app.get(BotsService).setStrategyEnabled(true);
@@ -42,7 +46,7 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     };
     const opened = await paper.open(signal, entry, timestamp);
     assert.equal(opened.executed, true);
-    assert.equal((await journal.list("sampleBot", "testnet", "paper")).length, 1);
+    assert.equal((await journal.list("sampleBot", network, "paper")).length, 1);
     await assert.rejects(journal.append(opened.event), /already recorded/);
     await app.close();
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
@@ -77,7 +81,7 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     }
     assert.equal(closed.executed, true);
     assert.equal(closed.event.reason, "STOP");
-    assert.equal((await app.get(JournalService).list("sampleBot", "testnet", "paper")).length, 2);
+    assert.equal((await app.get(JournalService).list("sampleBot", network, "paper")).length, 2);
     assert.equal((await resumed.close(exit, exit.timestamp)).reason, "no_position");
   } finally {
     if (app) await app.close();
