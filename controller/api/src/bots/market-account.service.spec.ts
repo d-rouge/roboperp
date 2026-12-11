@@ -345,3 +345,23 @@ it('rejects missing perpetual metadata or invalid fee responses', async () => {
   await expect(new MarketAccountService().read('testnet', 'BTC', user))
     .rejects.toMatchObject({ status: 503 });
 });
+
+it('verifies exchange exposure from both position and resting orders', async () => {
+  vi.spyOn(InfoClient.prototype, 'clearinghouseState').mockResolvedValue({
+    assetPositions: [{ position: { coin: 'BTC', szi: '0.25' } }],
+  } as unknown as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
+  vi.spyOn(InfoClient.prototype, 'frontendOpenOrders').mockResolvedValue([
+    { coin: 'BTC', isTrigger: true, reduceOnly: true },
+  ] as unknown as Awaited<ReturnType<InfoClient['frontendOpenOrders']>>);
+  const exposure = await new MarketAccountService().readExchangeExposure('testnet', 'BTC', user);
+  expect(exposure.positionQuantity).toBe(0.25);
+  expect(exposure.openOrderCount).toBe(1);
+  expect(exposure.protectiveOrderCount).toBe(1);
+
+  vi.spyOn(InfoClient.prototype, 'clearinghouseState').mockResolvedValue({
+    assetPositions: [],
+  } as unknown as Awaited<ReturnType<InfoClient['clearinghouseState']>>);
+  vi.spyOn(InfoClient.prototype, 'frontendOpenOrders').mockResolvedValue([]);
+  expect(await new MarketAccountService().readExchangeExposure('testnet', 'BTC', user))
+    .toMatchObject({ positionQuantity: 0, openOrderCount: 0, protectiveOrderCount: 0 });
+});

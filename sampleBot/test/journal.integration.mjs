@@ -11,6 +11,8 @@ process.env.MONGODB_URI = uri;
 const { AppModule } = await import("../dist/app.module.js");
 const { JournalService } = await import("../dist/journal/journal.service.js");
 const { PaperExecutionService } = await import("../dist/paper-execution/paper-execution.service.js");
+const { BotsService } = await import("../dist/bots/bots.service.js");
+const { CandleHistoryService } = await import("../dist/market-data/candle-history.service.js");
 
 test("MongoDB: unique events, restart with an open position, and pause while unavailable", async () => {
   let app;
@@ -18,6 +20,9 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
     const paper = app.get(PaperExecutionService);
     const journal = app.get(JournalService);
+    // Startup forces Play off; a direct execution is still a real entry and
+    // must be authorized by the same guard as a runner-driven one.
+    await app.get(BotsService).setStrategyEnabled(true);
     const candleClose = Math.floor(Date.now() / 300_000) * 300_000;
     const timestamp = candleClose + 1000;
     const candle = {
@@ -37,8 +42,8 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     };
     const opened = await paper.open(signal, entry, timestamp);
     assert.equal(opened.executed, true);
-    assert.equal((await journal.list()).length, 1);
-    await assert.rejects(journal.append(opened.event), /duplicato/);
+    assert.equal((await journal.list("sampleBot", "testnet", "paper")).length, 1);
+    await assert.rejects(journal.append(opened.event), /already recorded/);
     await app.close();
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
     const restarted = app.get(PaperExecutionService);
@@ -54,10 +59,25 @@ test("MongoDB: unique events, restart with an open position, and pause while una
     app = await NestFactory.createApplicationContext(AppModule, { logger: false });
     const resumed = app.get(PaperExecutionService);
     assert.equal((await resumed.replay()).position.tradeId, signal.id);
-    const closed = await resumed.close(exit, exit.timestamp);
+    // The simulated venue reads closed candles. Inject the first candle after
+    // entry so the protective stop is deterministic instead of waiting 5m.
+    app.get(CandleHistoryService).getClosedCandles = async () => [{
+      openTime: candleClose, closeTime: candleClose + 300_000,
+      open: 100, high: 110, low: 90, close: 105, volume: 1, trades: 1,
+    }];
+    // The venue only evaluates candles that have closed, so move the clock past
+    // the injected candle's close instead of waiting for the next real boundary.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 300_000;
+    let closed;
+    try {
+      closed = await resumed.close(exit, exit.timestamp);
+    } finally {
+      Date.now = realNow;
+    }
     assert.equal(closed.executed, true);
     assert.equal(closed.event.reason, "STOP");
-    assert.equal((await app.get(JournalService).list()).length, 2);
+    assert.equal((await app.get(JournalService).list("sampleBot", "testnet", "paper")).length, 2);
     assert.equal((await resumed.close(exit, exit.timestamp)).reason, "no_position");
   } finally {
     if (app) await app.close();

@@ -77,6 +77,10 @@ describe('AppController (e2e)', () => {
           } : null,
         getTrades: async (name: string) => name === 'sampleBot' ? {
           mode: 'paper',
+          openTrade: {
+            tradeId: 'BTC:2:SHORT', timestamp: 1_800_000_100_000, market: 'BTC', direction: 'SHORT',
+            price: 100, quantity: 1, fee: 0.01, stop: 110, target: 90,
+          },
           trades: [{
             tradeId: 'BTC:1:LONG', timestamp: 1_800_000_000_000, market: 'BTC', direction: 'LONG',
             price: 100, quantity: 1, fee: 0.01, funding: 0.02, realizedPnl: 1.5, reason: 'TARGET',
@@ -191,6 +195,10 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect({
         mode: 'paper',
+        openTrade: {
+          tradeId: 'BTC:2:SHORT', timestamp: 1_800_000_100_000, market: 'BTC', direction: 'SHORT',
+          price: 100, quantity: 1, fee: 0.01, stop: 110, target: 90,
+        },
         trades: [{
           tradeId: 'BTC:1:LONG', timestamp: 1_800_000_000_000, market: 'BTC', direction: 'LONG',
           price: 100, quantity: 1, fee: 0.01, funding: 0.02, realizedPnl: 1.5, reason: 'TARGET',

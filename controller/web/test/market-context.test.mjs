@@ -71,7 +71,7 @@ test('shows perpetual fees and funding without displaying non-configured leverag
     { label: 'Fees', value: 'Taker 4.5 bps · Maker 1.5 bps' },
     {
       label: 'Funding (hourly)', value: '-0.001234%',
-      description: 'Current hourly rate; realized execution P&L does not include funding.',
+      description: 'Current hourly rate; realized execution P&L includes only funding already settled at a close.',
     },
   ])
 })

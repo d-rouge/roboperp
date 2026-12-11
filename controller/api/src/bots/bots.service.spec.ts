@@ -319,7 +319,11 @@ describe('BotsService settings', () => {
     }))?.settings?.paperCapitalUsd).toBe(500);
     expect(bots.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: 'sampleBot', strategyEnabled: { $ne: true }, 'settings.operationContext': 'perpetual', 'settings.market': 'BTC' },
-      { $set: { settings: { ...settings, paperCapitalUsd: 500 }, allocationPendingRestart: true } },
+      { $set: expect.objectContaining({
+        settings: { ...settings, paperCapitalUsd: 500 },
+        allocationPendingRestart: true,
+        pendingCapitalAdjustment: expect.objectContaining({ adjustmentUsd: -9500 }),
+      }) },
       expect.any(Object),
     );
     expect(lookup).toHaveBeenCalledWith('testnet', 'BTC', bot.apiWallet.accountAddress, 'perpetual');
@@ -398,6 +402,13 @@ describe('BotsService settings', () => {
     const bot = {
       settings, strategyEnabled: false, network: 'testnet' as const,
       apiWallet: { accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03' },
+      safety: {
+        state: 'READY_FOR_ENTRIES', entriesAllowed: true,
+        exposure: { status: 'FLAT', venueSize: 0, journalSize: 0,
+          protection: { stop: false, target: false }, detail: 'flat' },
+        unresolvedIntents: 0, asOf: Date.now(), network: 'testnet' as const,
+        market: 'BTC', mode: 'exchange' as const,
+      },
     };
     const bots = {
       findOne: vi.fn(async () => bot),
@@ -504,6 +515,14 @@ describe('BotsService settings', () => {
     let bot = {
       name: 'sampleBot', settings, network: 'testnet' as const,
       strategyEnabled: false, allocationPendingRestart: false,
+      apiWallet: { accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03' },
+      safety: {
+        state: 'READY_FOR_ENTRIES', entriesAllowed: true,
+        exposure: { status: 'FLAT', venueSize: 0, journalSize: 0,
+          protection: { stop: false, target: false }, detail: 'flat' },
+        unresolvedIntents: 0, asOf: Date.now(), network: 'testnet' as const,
+        market: 'BTC', mode: 'exchange' as const,
+      },
     };
     const bots = {
       findOne: vi.fn(async () => bot),
@@ -521,6 +540,10 @@ describe('BotsService settings', () => {
     const catalog = { network: 'testnet' as const, kind: 'perpetual' as const,
       markets: [{ market: 'ETH', symbol: 'ETH/USDC', kind: 'perpetual' as const, isCanonical: true }] };
     const lookup = vi.spyOn(marketAccount, 'listMarkets').mockResolvedValue(catalog);
+    vi.spyOn(marketAccount, 'readExchangeExposure').mockResolvedValue({
+      network: 'testnet', market: 'ETH', positionQuantity: 0, openOrderCount: 0,
+      protectiveOrderCount: 0, asOf: new Date().toISOString(),
+    });
     const service = new BotsService(marketAccount);
     expect(await service.getMarkets('sampleBot')).toEqual(catalog);
     expect(lookup).toHaveBeenCalledWith('testnet', 'perpetual');
@@ -537,8 +560,85 @@ describe('BotsService settings', () => {
     await service.onModuleDestroy();
   });
 
+  it('requires a fresh published safety snapshot before changing an exchange scope', async () => {
+    const bot = {
+      name: 'sampleBot', settings, network: 'testnet' as const,
+      strategyEnabled: false,
+      apiWallet: { accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03' },
+      // No safety snapshot: a legacy or offline bot cannot prove venue flatness.
+    };
+    const bots = { findOne: vi.fn(async () => bot), findOneAndUpdate: vi.fn() };
+    const events = { findOne: vi.fn(async () => null) };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
+      return Object.assign(new Db(this, 'samplebot'), {
+        collection: (name: string) => name === 'bots' ? bots : events,
+      });
+    });
+    const service = new BotsService(marketAccount);
+    await expect(service.setMarket('sampleBot', 'ETH', 'perpetual'))
+      .rejects.toMatchObject({ status: 409 });
+    expect(bots.findOneAndUpdate).not.toHaveBeenCalled();
+    await service.onModuleDestroy();
+  });
+
+  it('re-verifies exchange exposure when switching a paper bot to exchange', async () => {
+    const paperSettings = {
+      ...settings,
+      execution: { ...settings.execution, mode: 'paper' as const },
+    };
+    const bot = {
+      name: 'sampleBot', settings: paperSettings, network: 'testnet' as const,
+      strategyEnabled: false,
+      apiWallet: {
+        accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03',
+        status: 'configured' as const,
+      },
+      safety: {
+        state: 'READY_FOR_ENTRIES', entriesAllowed: true,
+        exposure: { status: 'FLAT', venueSize: 0, journalSize: 0,
+          protection: { stop: false, target: false }, detail: 'flat' },
+        unresolvedIntents: 0, asOf: Date.now(), network: 'testnet' as const,
+        // The paper snapshot describes the simulated venue, not the exchange.
+        market: 'BTC', mode: 'paper' as const,
+      },
+    };
+    const bots = { findOne: vi.fn(async () => bot), findOneAndUpdate: vi.fn() };
+    const events = {
+      findOne: vi.fn(async () => null),
+      aggregate: vi.fn(() => ({ toArray: async () => [] })),
+      countDocuments: vi.fn(async () => 0),
+    };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
+      return Object.assign(new Db(this, 'samplebot'), {
+        collection: (name: string) => name === 'bots' ? bots : events,
+      });
+    });
+    const exposure = vi.spyOn(marketAccount, 'readExchangeExposure').mockResolvedValue({
+      network: 'testnet', market: 'BTC', positionQuantity: 0.5, openOrderCount: 0,
+      protectiveOrderCount: 0, asOf: new Date().toISOString(),
+    });
+    const service = new BotsService(marketAccount);
+    await expect(service.updateSettings('sampleBot', settings))
+      .rejects.toMatchObject({ status: 409 });
+    expect(exposure).toHaveBeenCalledWith(
+      'testnet', 'BTC', '0xc60A35cfCf13374C588e156e7d52459125Ff5D03',
+    );
+    expect(bots.findOneAndUpdate).not.toHaveBeenCalled();
+    await service.onModuleDestroy();
+  });
+
   it('rejects active, open-position, stale-context, unavailable and racing market changes', async () => {
-    const bot = { name: 'sampleBot', settings, network: 'testnet', strategyEnabled: true };
+    const bot = {
+      name: 'sampleBot', settings, network: 'testnet', strategyEnabled: true,
+      apiWallet: { accountAddress: '0xc60A35cfCf13374C588e156e7d52459125Ff5D03' },
+      safety: {
+        state: 'READY_FOR_ENTRIES', entriesAllowed: true,
+        exposure: { status: 'FLAT', venueSize: 0, journalSize: 0,
+          protection: { stop: false, target: false }, detail: 'flat' },
+        unresolvedIntents: 0, asOf: Date.now(), network: 'testnet' as const,
+        market: 'BTC', mode: 'exchange' as const,
+      },
+    };
     const bots = { findOne: vi.fn(async () => bot), findOneAndUpdate: vi.fn(async () => null) };
     const events = { findOne: vi.fn(async () => null as { type?: string; tradeId: string } | null) };
     vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
@@ -549,6 +649,10 @@ describe('BotsService settings', () => {
     const lookup = vi.spyOn(marketAccount, 'listMarkets').mockResolvedValue({
       network: 'testnet', kind: 'perpetual',
       markets: [{ market: 'ETH', symbol: 'ETH/USDC', kind: 'perpetual', isCanonical: true }],
+    });
+    vi.spyOn(marketAccount, 'readExchangeExposure').mockResolvedValue({
+      network: 'testnet', market: 'ETH', positionQuantity: 0, openOrderCount: 0,
+      protectiveOrderCount: 0, asOf: new Date().toISOString(),
     });
     const service = new BotsService(marketAccount);
     await expect(service.setMarket('sampleBot', 'ETH', 'perpetual')).rejects.toMatchObject({ status: 409 });
@@ -561,6 +665,122 @@ describe('BotsService settings', () => {
     expect(bots.findOneAndUpdate).not.toHaveBeenCalled();
     await expect(service.setMarket('sampleBot', 'ETH', 'perpetual')).rejects.toMatchObject({ status: 409 });
     expect(bots.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    await service.onModuleDestroy();
+  });
+});
+
+describe('BotsService trade review', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const closed = {
+    tradeId: 'BTC:1:LONG', type: 'CLOSE' as const, timestamp: 1_800_000_000_000, market: 'BTC',
+    direction: 'LONG' as const, price: 100, quantity: 1, fee: 0.01, funding: 0.02,
+    realizedPnl: 1.5, reason: 'TARGET',
+  };
+  const open = {
+    tradeId: 'BTC:2:SHORT', type: 'OPEN' as const, timestamp: 1_800_000_100_000, market: 'BTC',
+    direction: 'SHORT' as const, price: 47_552, quantity: 0.03677, fee: 0.78,
+    stop: 47_771.46, target: 47_222.81, realizedPnl: null,
+  };
+
+  function database(latest: unknown) {
+    const bots = {
+      findOne: vi.fn(async () => ({
+        network: 'mainnet' as const, settings: { execution: { mode: 'paper' as const } },
+      })),
+    };
+    const events = {
+      find: vi.fn(() => ({ sort: () => ({ limit: () => ({ toArray: async () => [closed] }) }) })),
+      findOne: vi.fn(async () => latest),
+    };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
+      return Object.assign(new Db(this, 'samplebot'), {
+        collection: (name: string) => name === 'bots' ? bots : events,
+      });
+    });
+    return { bots, events };
+  }
+
+  it('reports the open journal position next to closed trades', async () => {
+    database(open);
+    const service = new BotsService(marketAccount);
+    expect(await service.getTrades('sampleBot', 5)).toEqual({
+      mode: 'paper',
+      openTrade: {
+        tradeId: open.tradeId, timestamp: open.timestamp, market: 'BTC', direction: 'SHORT',
+        price: 47_552, quantity: 0.03677, fee: 0.78, stop: 47_771.46, target: 47_222.81,
+      },
+      trades: [closed],
+    });
+    await service.onModuleDestroy();
+  });
+
+  it('reports the residual position of a partial reduction as the open trade', async () => {
+    database({
+      type: 'REDUCE', tradeId: open.tradeId, timestamp: 1_800_000_200_000,
+      market: 'BTC', direction: 'SHORT', price: 47_400, quantity: 0.01,
+      fee: 0.21, stop: 47_700, target: 47_150, realizedPnl: 1.2,
+      position: {
+        tradeId: open.tradeId, market: 'BTC', direction: 'SHORT', quantity: 0.02677,
+        entryPrice: 47_552, entryFee: 0.57, openedAt: open.timestamp, stop: 47_700, target: 47_150,
+      },
+    });
+    const service = new BotsService(marketAccount);
+    expect((await service.getTrades('sampleBot', 5))?.openTrade).toEqual({
+      tradeId: open.tradeId, timestamp: open.timestamp, market: 'BTC', direction: 'SHORT',
+      price: 47_552, quantity: 0.02677, fee: 0.57, stop: 47_700, target: 47_150,
+    });
+    await service.onModuleDestroy();
+  });
+
+  it('counts partial reductions in realized P&L without completing the trade', async () => {
+    const bots = {
+      findOne: vi.fn(async () => ({
+        network: 'mainnet' as const, settings: { execution: { mode: 'paper' as const } },
+      })),
+    };
+    const events = [
+      { type: 'OPEN', timestamp: Date.parse('2026-12-10T09:00:00Z'), realizedPnl: null, funding: null },
+      {
+        type: 'REDUCE', timestamp: Date.parse('2026-12-10T10:00:00Z'), realizedPnl: 2.5,
+        funding: 0.25,
+        fundingCharges: [{ timestamp: Date.parse('2026-12-10T10:00:00Z'), amount: 0.25 }],
+      },
+    ];
+    const eventsCollection = {
+      find: vi.fn(() => ({ sort: () => ({ toArray: async () => events }) })),
+    };
+    vi.spyOn(MongoClient.prototype, 'db').mockImplementation(function (this: MongoClient) {
+      return Object.assign(new Db(this, 'samplebot'), {
+        collection: (name: string) => name === 'bots' ? bots : eventsCollection,
+      });
+    });
+    const service = new BotsService(marketAccount);
+    expect(await service.getPerformance('sampleBot', '2026-12-10')).toEqual({
+      date: '2026-12-10',
+      mode: 'paper',
+      openedTrades: 1,
+      completedTrades: 0,
+      wins: 0,
+      losses: 0,
+      pricePnl: 2.75,
+      funding: 0.25,
+      realizedPnl: 2.5,
+    });
+    await service.onModuleDestroy();
+  });
+
+  it('returns no open trade when the newest event is a close', async () => {
+    database({ type: 'CLOSE', tradeId: 'BTC:1:LONG', timestamp: 1_800_000_000_000 });
+    const service = new BotsService(marketAccount);
+    expect((await service.getTrades('sampleBot', 5))?.openTrade).toBeNull();
+    await service.onModuleDestroy();
+  });
+
+  it('refuses to present a malformed stored open execution', async () => {
+    database({ ...open, quantity: '0.03677' });
+    const service = new BotsService(marketAccount);
+    await expect(service.getTrades('sampleBot', 5)).rejects.toMatchObject({ status: 503 });
     await service.onModuleDestroy();
   });
 });

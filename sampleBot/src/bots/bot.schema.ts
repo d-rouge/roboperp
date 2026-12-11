@@ -80,6 +80,12 @@ export interface BotRecord {
     capturedAt: number;
   };
   strategyInitialization?: Record<string, unknown>;
+  safety?: Record<string, unknown>;
+  pendingCapitalAdjustment?: {
+    adjustmentUsd: number;
+    requestedAt: number;
+    note?: string | null;
+  };
 }
 
 const BotSettingsSchema = new Schema<BotSettings>(
@@ -171,6 +177,8 @@ export const BotSchema = new Schema<BotRecord>(
     capabilities: { type: Schema.Types.Mixed },
     activeStrategyConfiguration: { type: Schema.Types.Mixed },
     strategyInitialization: { type: Schema.Types.Mixed },
+    safety: { type: Schema.Types.Mixed },
+    pendingCapitalAdjustment: { type: Schema.Types.Mixed },
   },
   { collection: BOT_COLLECTION },
 );

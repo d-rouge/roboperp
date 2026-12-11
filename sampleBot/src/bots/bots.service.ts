@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import { type Model } from "mongoose";
 import { ConfigService } from "@nestjs/config";
@@ -12,6 +12,8 @@ import { validateMarketIdentifier } from "../market-data/market-selection.js";
 import { canonicalStrategySettings } from "../strategy/strategy-configuration.js";
 import { strategyCapabilities } from "../strategy/strategy-capabilities.js";
 import { updateBotSnapshot } from "./bot-snapshot.js";
+import { ScopeGuardService } from "../safety/scope-guard.service.js";
+import type { RuntimeSnapshot } from "../safety/types.js";
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
 
@@ -27,6 +29,7 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
     @InjectModel(BOT_MODEL) private readonly bots: Model<BotRecord>,
     private readonly config: ConfigService,
     private readonly strategies: StrategyRegistry,
+    @Optional() private readonly scopeGuard?: ScopeGuardService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -233,6 +236,16 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
       return "execution_agent_unavailable";
     }
     if (this.strategies.compatibilityBlockReason) return this.strategies.compatibilityBlockReason;
+    if (this.scopeGuard) {
+      try {
+        const scopeBlock = await this.scopeGuard.blockReason();
+        if (scopeBlock) return scopeBlock;
+      } catch {
+        // Cross-scope state is part of the entry authority; an unreadable guard
+        // fails closed instead of assuming the other ledger is flat.
+        return "scope_state_unavailable";
+      }
+    }
     if (requireEnabled && bot.strategyEnabled !== true) return "strategy_stopped";
     return null;
   }
@@ -244,6 +257,32 @@ export class BotsService implements OnModuleDestroy, OnModuleInit {
     const kind = bot.settings.operationContext ?? "perpetual";
     if (kind !== "spot" && kind !== "perpetual") throw new Error("Invalid saved operation context");
     return kind;
+  }
+
+  /**
+   * Publishes the verified safety view for the controller. The controller uses
+   * it as one input to scope changes; it never treats it as a venue command.
+   */
+  async publishSafety(snapshot: RuntimeSnapshot): Promise<void> {
+    const name = this.config.getOrThrow<string>("BOT_NAME");
+    await this.bots.updateOne({ _id: name }, {
+      $set: {
+        safety: {
+          state: snapshot.state,
+          entriesAllowed: snapshot.entriesAllowed,
+          exposure: snapshot.exposure,
+          unresolvedIntents: snapshot.unresolvedIntents,
+          oldestUnresolvedIntentAt: snapshot.oldestUnresolvedIntentAt,
+          scopeBlockReason: snapshot.scopeBlockReason,
+          ownershipEpoch: snapshot.ownershipEpoch,
+          reconciliationAt: snapshot.lastReconciliationAt,
+          asOf: Date.now(),
+          network: this.config.getOrThrow<"mainnet" | "testnet">("HYPERLIQUID_NETWORK"),
+          market: this.config.getOrThrow<string>("MARKET"),
+          mode: this.config.getOrThrow<"paper" | "exchange">("EXECUTION_MODE"),
+        },
+      },
+    });
   }
 
   async setStrategyEnabled(enabled: boolean): Promise<boolean> {

@@ -47,6 +47,7 @@ test("counts completed trades and realized P&L by UTC closing day", async () => 
     losses: 1,
     pricePnl: -15,
     funding: 0,
+    fundingUnavailable: false,
     realizedPnl: -15,
     totalCompletedTrades: 4,
     currentBalance: 9935,

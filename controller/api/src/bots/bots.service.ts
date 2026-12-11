@@ -3,14 +3,43 @@ import { isDeepStrictEqual } from 'node:util';
 import { MarketAccountService, type MarketAccount } from './market-account.service.js';
 import {
   legacyStrategyMirror, validateInstalledParameters,
-  type StrategyParameters, type StrategyParameterUpdate,
+  type StrategyParameterUpdate,
 } from './strategy-configuration.js';
 import { DEFAULT_STRATEGY_ID, type BotConfiguration, type BotDocument, type BotSettings, type BotSummary } from './bot-types.js';
-import { isOnline, publicWallet, settingsFor, strategiesFor, strategyDetails, toConfiguration, toSummary } from './bot-views.js';
-import { BotsRepository } from './bots.repository.js';
+import { isOnline, settingsFor, strategiesFor, toConfiguration, toSummary } from './bot-views.js';
+import { BotsRepository, type ExecutionEventDocument } from './bots.repository.js';
 
 function modeOf(bot: BotDocument): 'paper' | 'exchange' {
   return bot.settings?.execution?.mode ?? 'exchange';
+}
+
+/**
+ * The dashboard shows this instead of a venue position in paper mode, where the
+ * broker simulates the fill locally and the exchange account stays flat.
+ */
+function openJournalTrade(event: ExecutionEventDocument) {
+  const source = event.type === 'REDUCE' && event.position
+    ? {
+      tradeId: event.position.tradeId, market: event.position.market,
+      direction: event.position.direction, timestamp: event.position.openedAt,
+      price: event.position.entryPrice, quantity: event.position.quantity,
+      fee: event.position.entryFee, stop: event.position.stop, target: event.position.target,
+    }
+    : event;
+  const { tradeId, market, direction, timestamp, price, quantity, fee, stop, target } = source;
+  const valid = typeof tradeId === 'string' && tradeId.length > 0 &&
+    typeof market === 'string' && market.length > 0 &&
+    (direction === 'LONG' || direction === 'SHORT') &&
+    typeof timestamp === 'number' && Number.isFinite(timestamp) &&
+    typeof price === 'number' && Number.isFinite(price) && price > 0 &&
+    typeof quantity === 'number' && Number.isFinite(quantity) && quantity > 0 &&
+    typeof fee === 'number' && Number.isFinite(fee) &&
+    typeof stop === 'number' && Number.isFinite(stop) &&
+    typeof target === 'number' && Number.isFinite(target);
+  if (!valid) {
+    throw new ServiceUnavailableException('Stored open execution is invalid');
+  }
+  return { tradeId, market, direction, timestamp, price, quantity, fee, stop, target };
 }
 
 export type {
@@ -40,6 +69,13 @@ export class BotsService implements OnModuleDestroy {
       throw new ConflictException('Selected strategy does not support the current operation context');
     }
     const parameters = validateInstalledParameters(selected, update.descriptorHash, update.parameters);
+    if (current.network && current.settings) {
+      await this.assertScopeChangeAllowed(name, current, {
+        network: current.network,
+        market: current.settings.market,
+        mode: modeOf(current),
+      });
+    }
     const next = {
       ...settings, strategyParameters: parameters, strategyDescriptorHash: update.descriptorHash,
       strategy: legacyStrategyMirror(update.strategyId, parameters, settings.strategy),
@@ -123,7 +159,8 @@ export class BotsService implements OnModuleDestroy {
       this.marketAccount.read(bot.network, bot.settings.market,
         bot.apiWallet?.accountAddress ?? null, bot.settings.operationContext ?? 'perpetual'),
       database.collection<{ realizedPnl: number | null }>('execution_events')
-        .find({ botName: name, network: bot.network, market: bot.settings.market, type: 'CLOSE' },
+        .find({ botName: name, network: bot.network, market: bot.settings.market,
+          type: { $in: ['CLOSE', 'REDUCE'] } },
           { projection: { _id: 0, realizedPnl: 1 } })
         .toArray(),
     ]);
@@ -149,13 +186,16 @@ export class BotsService implements OnModuleDestroy {
     const events = await this.repository.performanceEvents(name, bot.network, modeOf(bot));
     const start = Date.parse(`${date}T00:00:00.000Z`);
     const end = start + 86_400_000;
-    const closes = events.filter((event) => event.type === 'CLOSE');
-    const dayCloses = closes.filter((event) => event.timestamp >= start && event.timestamp < end);
-    const pricePnl = dayCloses.reduce(
+    // Partial exits realize P&L but the trade stays open, so only final closes
+    // count as completed trades or daily wins/losses.
+    const exits = events.filter((event) => event.type === 'CLOSE' || event.type === 'REDUCE');
+    const dayExits = exits.filter((event) => event.timestamp >= start && event.timestamp < end);
+    const dayCloses = dayExits.filter((event) => event.type === 'CLOSE');
+    const pricePnl = dayExits.reduce(
       (total, event) => total + (event.realizedPnl ?? 0) + (event.funding ?? 0), 0,
     );
     // Funding is charged hourly, so each charge counts on the day it was debited.
-    const funding = closes
+    const funding = exits
       .flatMap((event) => event.fundingCharges ?? [])
       .filter((charge) => charge.timestamp >= start && charge.timestamp < end)
       .reduce((total, charge) => total + charge.amount, 0);
@@ -187,8 +227,15 @@ export class BotsService implements OnModuleDestroy {
   async getTrades(name: string, limit: number) {
     const context = await this.reviewContext(name);
     if (!context) return null;
-    const trades = await this.repository.recentTrades(name, context.network, context.mode, limit);
-    return { mode: context.mode, trades };
+    const [trades, latest] = await Promise.all([
+      this.repository.recentTrades(name, context.network, context.mode, limit),
+      this.repository.latestExecution(name, context.network, context.mode),
+    ]);
+    return {
+      mode: context.mode,
+      openTrade: latest?.type === 'OPEN' || latest?.type === 'REDUCE' ? openJournalTrade(latest) : null,
+      trades,
+    };
   }
 
   async getTrade(name: string, tradeId: string) {
@@ -240,6 +287,11 @@ export class BotsService implements OnModuleDestroy {
     if (await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
       throw new ConflictException('Close the open exchange position before changing markets');
     }
+    await this.assertScopeChangeAllowed(name, current, {
+      network: current.network,
+      market,
+      mode: modeOf(current),
+    }, { requirePublishedSafety: true });
     const catalog = await this.marketAccount.listMarkets(current.network, kind);
     if (!catalog.markets.some((entry) => entry.market === market)) {
       throw new BadRequestException('Selected market is not available in this network and context');
@@ -347,7 +399,7 @@ export class BotsService implements OnModuleDestroy {
     const database = this.repository.database();
     const bots = database.collection<BotDocument>('bots');
     const current = await bots.findOne(
-      { _id: name }, { projection: { strategyEnabled: 1, settings: 1, network: 1, apiWallet: 1 } },
+      { _id: name }, { projection: { strategyEnabled: 1, settings: 1, network: 1, apiWallet: 1, safety: 1 } },
     );
     if (!current) return null;
     if (!current.settings || !current.network) {
@@ -361,6 +413,11 @@ export class BotsService implements OnModuleDestroy {
     if (await this.repository.hasOpenExecution(name, current.network, modeOf(current))) {
       throw new ConflictException('Close the open exchange position before switching operation context');
     }
+    await this.assertScopeChangeAllowed(name, current, {
+      network: current.network,
+      market: current.settings.market,
+      mode: modeOf(current),
+    }, { requirePublishedSafety: true });
     const account = await this.marketAccount.read(
       current.network, current.settings.market, current.apiWallet?.accountAddress ?? null, kind,
     );
@@ -388,7 +445,7 @@ export class BotsService implements OnModuleDestroy {
     const bots = database.collection<BotDocument>('bots');
     const current = await bots.findOne(
       { _id: name },
-      { projection: { settings: 1, availableStrategies: 1, lastSeenAt: 1, strategyEnabled: 1, network: 1, apiWallet: 1 } },
+      { projection: { settings: 1, availableStrategies: 1, lastSeenAt: 1, strategyEnabled: 1, network: 1, apiWallet: 1, safety: 1, pendingCapitalAdjustment: 1 } },
     );
     if (!current) return null;
     const operationContext = current.settings?.operationContext ?? 'perpetual';
@@ -449,6 +506,14 @@ export class BotsService implements OnModuleDestroy {
         throw new ConflictException('Close the open exchange position before changing its allocation or leverage');
       }
     }
+    const scopeChanging = modeChanged || capitalChanged || leverageChanged || strategyChanged;
+    if (scopeChanging && current.network && current.settings) {
+      await this.assertScopeChangeAllowed(name, current, {
+        network: current.network,
+        market: settings.market,
+        mode: settings.execution.mode ?? 'exchange',
+      }, { requirePublishedSafety: modeChanged });
+    }
     let account: MarketAccount | undefined;
     if (current.apiWallet && current.network) {
       account = await this.marketAccount.read(
@@ -477,6 +542,11 @@ export class BotsService implements OnModuleDestroy {
       ? { ...settings, execution: { ...settings.execution, feeBps: account.fees.takerBps } }
       : settings;
     const configurationChanged = hasStrategyMetadata && !isDeepStrictEqual(effectiveSettings, current.settings);
+    const capitalAdjustment = capitalChanged
+      ? settings.paperCapitalUsd - (current.settings?.paperCapitalUsd ?? settings.paperCapitalUsd)
+      : 0;
+    const priorAdjustment = current.pendingCapitalAdjustment?.adjustmentUsd ?? 0;
+    const totalAdjustment = priorAdjustment + capitalAdjustment;
     const updated = await bots.findOneAndUpdate(
       { _id: name, ...((capitalChanged || leverageChanged || strategyChanged)
         ? { strategyEnabled: { $ne: true } } : {}),
@@ -485,9 +555,20 @@ export class BotsService implements OnModuleDestroy {
         'settings.operationContext': current.settings?.operationContext ?? { $exists: false },
         'settings.market': current.settings?.market ?? { $exists: false } },
       { $set: { settings: effectiveSettings,
+        ...(capitalChanged && totalAdjustment !== 0 ? {
+          pendingCapitalAdjustment: {
+            adjustmentUsd: totalAdjustment,
+            requestedAt: Date.now(),
+            note: `paperCapitalUsd ${current.settings?.paperCapitalUsd ?? 0} -> ${settings.paperCapitalUsd}`,
+          },
+        } : {}),
         ...(capitalChanged || leverageChanged || strategyChanged || configurationChanged
           ? { allocationPendingRestart: true } : {}) },
-        ...(configurationChanged || strategyChanged ? { $unset: { strategyInitialization: '' } } : {}) },
+        ...(configurationChanged || strategyChanged || (capitalChanged && totalAdjustment === 0)
+          ? { $unset: {
+            ...(configurationChanged || strategyChanged ? { strategyInitialization: '' } : {}),
+            ...(capitalChanged && totalAdjustment === 0 ? { pendingCapitalAdjustment: '' } : {}),
+          } } : {}) },
       {
         returnDocument: 'after',
         projection: { _id: 0, name: 1, displayName: 1, description: 1, apiWallet: 1, availableStrategies: 1, settings: 1, strategyEnabled: 1, allocationPendingRestart: 1, lastSeenAt: 1, startedAt: 1, activeStrategyConfiguration: 1, capabilities: 1, strategyInitialization: 1 },
@@ -497,6 +578,86 @@ export class BotsService implements OnModuleDestroy {
       throw new ConflictException('Configuration changed; reload and retry');
     }
     return toConfiguration(updated, operationContext);
+  }
+
+  /**
+   * Blocks allocation, strategy, market, context and mode changes unless every
+   * ledger is flat, no intent is unresolved, the published safety view is
+   * fresh, and the exchange position/open orders are verifiably empty.
+   */
+  private async assertScopeChangeAllowed(
+    name: string,
+    current: BotDocument,
+    target: { network: 'mainnet' | 'testnet'; market: string; mode: 'paper' | 'exchange' },
+    options: { requirePublishedSafety?: boolean } = {},
+  ): Promise<void> {
+    const openScopes = await this.repository.openScopes(name);
+    if (openScopes.length > 0) {
+      throw new ConflictException(
+        `Close every open journal position before changing scope: ${
+          openScopes.map((scope) => `${scope.market}/${scope.mode}`).join(', ')}`,
+      );
+    }
+    const unresolved = await this.repository.unresolvedIntentCount(name, target.network);
+    if (unresolved > 0) {
+      throw new ConflictException('Resolve pending execution intents before changing scope');
+    }
+    const safety = current.safety;
+    const freshSafety = safety && Date.now() - safety.asOf <= 60_000 ? safety : null;
+    const currentMode = current.settings?.execution.mode ?? 'exchange';
+    const venueScope = target.mode === 'exchange' || currentMode === 'exchange';
+    // A legacy or offline bot may not have published a safety snapshot. Its
+    // journal alone cannot prove that the venue account is flat, so moving an
+    // exchange scope requires a restart that publishes verified exposure.
+    const publishedSafety = freshSafety && freshSafety.network === current.network
+      && freshSafety.market === current.settings?.market && freshSafety.mode === currentMode
+      ? freshSafety : null;
+    if (options.requirePublishedSafety && venueScope && !publishedSafety) {
+      throw new ConflictException(
+        'Restart the bot so it publishes a fresh safety snapshot before changing an exchange scope',
+      );
+    }
+    if (freshSafety) {
+      if (freshSafety.unresolvedIntents > 0) {
+        throw new ConflictException('The bot still reports unresolved execution intents');
+      }
+      if (freshSafety.scopeBlockReason) {
+        throw new ConflictException(`The bot blocks entries: ${freshSafety.scopeBlockReason}`);
+      }
+      if (freshSafety.exposure.status !== 'FLAT') {
+        throw new ConflictException(
+          `Exchange exposure is ${freshSafety.exposure.status}; wait for a verified flat state`,
+        );
+      }
+    }
+    if (freshSafety && venueScope) {
+      const accountAddress = current.apiWallet?.accountAddress;
+      if (!accountAddress) {
+        throw new ConflictException('Exchange exposure cannot be verified without an account address');
+      }
+      // A paper snapshot describes the simulated venue, not the exchange
+      // account, so it only satisfies venue verification in exchange mode.
+      const exchangeEvidence = freshSafety.mode === 'exchange';
+      const markets = new Set<string>([
+        current.settings?.market ?? target.market,
+        target.market,
+      ]);
+      for (const market of markets) {
+        // A published exchange snapshot already covers its own market; every
+        // other market (including the destination) needs an independent read.
+        if (exchangeEvidence && market === freshSafety.market
+          && target.network === freshSafety.network) continue;
+        const exposure = await this.marketAccount.readExchangeExposure(
+          target.network, market, accountAddress,
+        );
+        if (exposure.positionQuantity !== 0 || exposure.openOrderCount !== 0) {
+          throw new ConflictException(
+            `Exchange exposure on ${market} is not flat (position ${exposure.positionQuantity}, `
+            + `${exposure.openOrderCount} open orders)`,
+          );
+        }
+      }
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

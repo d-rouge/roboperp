@@ -1,0 +1,44 @@
+{
+  "template": true,
+  "id": "ema-atr-baseline-200-120-holdout",
+  "version": 1,
+  "createdAt": "1970-01-01T00:00:00.000Z",
+  "strategy": {
+    "id": "ema-atr-pullback",
+    "implementationVersion": "1.0.0",
+    "parameters": {
+      "fastPeriod": 20,
+      "slowPeriod": 50,
+      "signalPeriod": 20,
+      "atrPeriod": 14,
+      "trendBars": 200,
+      "entryBars": 120
+    }
+  },
+  "dataset": {
+    "network": "testnet",
+    "market": "BTC",
+    "holdoutStart": 0,
+    "holdoutEnd": 0
+  },
+  "costs": {
+    "feeBps": 4.5,
+    "fundingIncluded": true,
+    "allowTradeOhlcStops": false
+  },
+  "thresholds": {
+    "minTrades": 100,
+    "minExpectancyR": 0.05,
+    "minBootstrapLowerR": 0,
+    "minProfitFactor": 1.1,
+    "maxDrawdownPct": 0.2,
+    "maxWorstTradeR": 2
+  },
+  "hypothesis": "TEMPLATE: replace with the exact pre-registered hypothesis before any holdout run.",
+  "notes": [
+    "This file is a template and is rejected by the release gate.",
+    "Freeze the parameters, dataset hash, holdout window, costs and thresholds before running the holdout.",
+    "Do not change any field after seeing holdout results. Use a new version instead.",
+    "Passing the gate is an engineering result, not a claim of profitability."
+  ]
+}

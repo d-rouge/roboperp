@@ -118,6 +118,23 @@ test("monitor resync requests an authoritative full-window refresh from the hist
   assert.deepEqual(flags, [false, true]);
 });
 
+test("reports poll freshness and the last read failure without gating entries", async () => {
+  const healthy = fixture();
+  assert.deepEqual(healthy.monitor.freshness(now), {
+    running: false, lastPollAt: null, ageMs: null, lastError: null,
+  });
+  await healthy.monitor.poll(now);
+  assert.deepEqual(healthy.monitor.freshness(now + 1_000), {
+    running: false, lastPollAt: now, ageMs: 1_000, lastError: null,
+  });
+
+  const failing = fixture({
+    async getTopOfBook() { throw new Error("book down"); },
+  });
+  await failing.monitor.poll(now);
+  assert.equal(failing.monitor.freshness(now).lastError, "book: book down");
+});
+
 test("a revision of the previous candle forces a full recalculation", async () => {
   const { monitor, requests, logs } = fixture({
     async getClosedCandles(interval, count, at) {

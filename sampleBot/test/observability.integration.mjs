@@ -10,6 +10,8 @@ process.env.MONGODB_URI = uri;
 const { AppModule } = await import("../dist/app.module.js");
 const { PaperExecutionService } = await import("../dist/paper-execution/paper-execution.service.js");
 const { DecisionService } = await import("../dist/observability/decision.service.js");
+const { BotsService } = await import("../dist/bots/bots.service.js");
+const { CandleHistoryService } = await import("../dist/market-data/candle-history.service.js");
 
 test("HTTP: status, journal, daily trades, and persisted rejected signals", async () => {
   let app;
@@ -25,13 +27,21 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
     assert.equal(first.status, 200);
     assert.equal(first.body.status, "idle");
     assert.equal(first.body.automaticTrading, false);
-    assert.deepEqual((await get("/health")).body, { status: "ok", journal: "ready" });
+    const health = (await get("/health")).body;
+    assert.equal(health.status, "ok");
+    assert.equal(health.executionJournal, "ready");
+    assert.equal(health.exposure.status, "FLAT");
+    assert.equal(health.entriesAllowed, true);
 
     const paper = app.get(PaperExecutionService);
     const decisions = app.get(DecisionService);
-    const day = Date.parse("2026-09-24T00:00:00Z");
+    // Startup forces Play off; direct execution still requires authorization.
+    await app.get(BotsService).setStrategyEnabled(true);
+    // Use a current closed candle: the paper venue verifies its exits against
+    // recent market history, so a hard-coded past date is not reconcilable.
+    const candleClose = Math.floor(Date.now() / 300_000) * 300_000;
     const candle = {
-      openTime: day + 300_000, closeTime: day + 600_000,
+      openTime: candleClose - 300_000, closeTime: candleClose,
       open: 100, high: 110, low: 90, close: 105, volume: 1, trades: 1,
     };
     const signal = {
@@ -48,14 +58,29 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
       signalEma: 100.5, previousSignalEma: 100.25, atr: 1.75,
       trendDirection: "LONG", reason: "no_pullback", signal: null,
     };
-    const timestamp = candle.closeTime + 1000;
+    const timestamp = Date.now();
     assert.equal((await paper.open(signal, {
       timestamp, bid: 100, ask: 101, bidSize: 50, askSize: 50,
     }, timestamp)).executed, true);
+    // Inject the first closed candle after entry so the paper protective exit
+    // is deterministic in the test instead of waiting for a real 5m candle.
+    app.get(CandleHistoryService).getClosedCandles = async () => [{
+      openTime: candle.closeTime, closeTime: candle.closeTime + 300_000,
+      open: 100, high: 110, low: 90, close: 105, volume: 1, trades: 1,
+    }];
     const closeTime = timestamp + 1000;
-    const closed = await paper.close({
-      timestamp: closeTime, bid: 95, ask: 96, bidSize: 50, askSize: 50,
-    }, closeTime);
+    // The venue only evaluates candles that have closed, so move the clock past
+    // the injected candle's close instead of waiting for the next real boundary.
+    const realNow = Date.now;
+    Date.now = () => realNow() + 300_000;
+    let closed;
+    try {
+      closed = await paper.close({
+        timestamp: closeTime, bid: 95, ask: 96, bidSize: 50, askSize: 50,
+      }, closeTime);
+    } finally {
+      Date.now = realNow;
+    }
     assert.equal(closed.executed, true);
 
     await decisions.recordNoSignal("BTC", candle.openTime + 300_000, noSignal);
@@ -68,12 +93,14 @@ test("HTTP: status, journal, daily trades, and persisted rejected signals", asyn
     assert.equal(status.completedTrades, 1);
     assert.equal(status.balance, closed.event.balance);
     assert.equal(status.position, null);
-    const metrics = (await get("/performance?date=2026-09-24")).body;
+    const day = new Date(closed.event.timestamp).toISOString().slice(0, 10);
+    const nextDay = new Date(closed.event.timestamp + 86_400_000).toISOString().slice(0, 10);
+    const metrics = (await get(`/performance?date=${day}`)).body;
     assert.equal(metrics.completedTrades, 1);
     assert.equal(metrics.openedTrades, 1);
     assert.equal(metrics.realizedPnl, closed.event.realizedPnl);
     assert.equal(metrics.totalCompletedTrades, 1);
-    assert.equal((await get("/performance?date=2026-09-25")).body.completedTrades, 0);
+    assert.equal((await get(`/performance?date=${nextDay}`)).body.completedTrades, 0);
     const trades = (await get("/trades")).body;
     assert.equal(trades.items.length, 1);
     assert.equal(trades.items[0].type, "CLOSE");

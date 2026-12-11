@@ -114,7 +114,43 @@ Run `npm test` for unit coverage and
 MongoDB cache/index/lease integration test. The latter requires MongoDB at
 `127.0.0.1:27017` and creates/removes only its own uniquely named test database.
 
-## Run locally
+## Safety, portfolio guard and paper model
+
+The safety core, account-wide limits and the paper simulator are documented so
+an operator can reconstruct why an entry was allowed or blocked:
+
+- [Risk controls](./docs/risk-controls.md) — per-bot limits, the account-wide
+  Hyperliquid clearinghouse guard, its Mongo mutex/reservations, daily baseline,
+  blocking reasons and `/status.portfolio`.
+- [Paper execution model](./docs/paper-model.md) — book-walked entries,
+  stop-first trade-OHLC triggers, exit slippage, partial exits/`REDUCE`,
+  provenance and unavailable-history behavior.
+- [Runbooks](./docs/runbooks.md) — database/venue outages, unprotected or
+  diverged positions, partial fills, forced flatten, credentials, ownership,
+  alert escalation.
+- [Deployment checklist](./docs/deployment-checklist.md) — repository gates,
+  infrastructure validation, testnet gate, mainnet canary.
+
+New account-wide settings (exchange mode only; `0`/`1` disables the individual
+guard):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MAX_ACCOUNT_NOTIONAL_USD` | `0` | Aggregate notional across bots/account. |
+| `MAX_MARGIN_UTILIZATION` | `1` | Aggregate margin use relative to account value. |
+| `MAX_ACCOUNT_OPEN_POSITIONS` | `0` | Simultaneous venue positions. |
+| `MAX_ACCOUNT_DAILY_LOSS` | `0` | UTC-day equity loss, including unrealized P&L. |
+| `ACCOUNT_RISK_LOCK_MS` | `5000` | Account-wide pre-entry mutex. |
+| `ACCOUNT_RISK_RESERVATION_TTL_MS` | `120000` | In-flight reservation backstop. |
+| `PAPER_EXIT_SLIPPAGE_BPS` | `SLIPPAGE_BPS` | Paper protective-exit gap/slippage. |
+| `PAPER_PARTIAL_EXIT_RATIO` | `1` | First paper trigger fills this fraction. |
+
+The guard reads the real account (`clearinghouseState`) and fails closed when
+the venue cannot be read. `GET /status` includes `portfolio` (last decision) and
+`marketMonitor` (read-only freshness). `MarketMonitorService` is started when
+`MARKET_MONITOR_ENABLED=true`; it never sends orders or authorizes entries.
+
+
 
 Requires Node.js >= 22.12, npm, and a MongoDB instance (Docker Compose is
 provided). From `sampleBot/`, install the root npm workspace before starting
@@ -360,7 +396,12 @@ selects an implementation from `settings.execution.mode` (seeded from
   exchange timestamp), so charges behave like the venue's own debits. Fees use
   `FEE_BPS`, which is the account's real taker rate. It never signs or sends an
   order, so no API-agent key is required. Position and protection come from the
-  journal, so a restart keeps the simulated trade. Charges are recorded on the
+  journal, so a restart keeps the simulated trade. An open trade keeps a
+  per-trade scan cursor in `paper_exit_cursors`: each cycle re-reads only the
+  candles after the last trigger-free scan plus the two newest (revisable)
+  candles, and funding settlement prices are paged in the same bounded chunks.
+  A paper position is therefore evaluated for as long as it stays open, not
+  only for the first 500 bars. Charges are recorded on the
   close event with their settlement timestamps, so performance attributes each
   to the right UTC day, and the total is netted from realized P&L.
 - `exchange`: `HyperliquidExecutionAdapter` sends protected IOC orders and
@@ -368,6 +409,70 @@ selects an implementation from `settings.execution.mode` (seeded from
   reads the account's real funding ledger (`userFunding`) and records each
   hourly debit with its exchange timestamp, so realized P&L includes exactly
   what the exchange charged.
+
+### Safety state machine
+
+`sampleBot/src/safety/` keeps execution recoverable across lost
+acknowledgements, restarts, and outages:
+
+- Every entry writes a durable `execution_intents` record before the IOC. A lost
+  response is resolved by client order ID; if the venue cannot prove the fill,
+  the intent stays `SUBMISSION_UNKNOWN` and entries remain blocked. The order is
+  never blindly retried.
+- `execution_leases` holds the single-writer fence with a fencing epoch. A live
+  foreign lease or an unverifiable lease blocks entries. Deployments must still
+  run one executor per allocation because the venue does not enforce the fence.
+- Reconciliation reads the venue position and open protective orders first and
+  runs every `RECONCILIATION_INTERVAL_MS` (default 15000), even while Play is
+  off. It classifies exposure as `FLAT`, `PROTECTED`, `DEGRADED_PROTECTED`,
+  `UNPROTECTED`, `UNVERIFIED`, or `DIVERGED`; only a verified flat account with
+  no unresolved intent accepts a new entry. A journal position whose venue is
+  already flat is treated as pending accounting, not as a clean state.
+- `/live` is liveness. `/health` is readiness plus verified exposure: it returns
+  503 for `UNPROTECTED`, `DIVERGED`, `UNVERIFIED`, or `RECONCILIATION_REQUIRED`,
+  and reports `degraded` when entries are paused.
+- Strategy evaluation is keyed by closed five-minute candle ID. A late candle is
+  retried with bounded backoff inside `SIGNAL_VALIDITY_MS` (default 300000) and
+  then abandoned; a missing candle never becomes a signal. A dropped connection,
+  a venue 5xx, or an exhausted 429 is retryable; a malformed strategy input or a
+  non-retryable 4xx is not, and the candle is consumed instead of being retried
+  for the whole window. Exits do not need a live book, and a fill-derived exit
+  quote is recorded with its provenance.
+
+Safety timing is configurable through `CANDLE_PUBLICATION_GRACE_MS`,
+`SIGNAL_VALIDITY_MS`, `CANDLE_RETRY_BASE_MS`, `CANDLE_RETRY_MAX_MS`,
+`RECONCILIATION_INTERVAL_MS`, `INTENT_STALE_MS`, `OWNERSHIP_LEASE_TTL_MS`, and
+`OWNERSHIP_RENEW_MS`. Set `ALERT_WEBHOOK_URL` to send critical alerts to a
+channel independent of MongoDB; `ALERT_DEDUP_MS` and `ALERT_TIMEOUT_MS` bound
+the webhook. Alerts are always written to the process log.
+
+### Capital allocations and portfolio guards
+
+`capital_allocations` is append-only and versioned per bot, network, market and
+execution mode. `PAPER_CAPITAL_USD` seeds the first allocation only; later
+deposits and withdrawals are new immutable epochs anchored to the last audited
+journal balance, so replay never rewrites old trades using today's setting. A
+controller allocation change is stored as `pendingCapitalAdjustment` on the bot
+document and applied at the next startup together with the restart that it
+already requires.
+
+The controller blocks market, context, strategy, leverage, capital and mode
+changes unless every journal scope is flat, no unresolved intent exists, the
+published safety snapshot is flat and fresh, and the exchange position/open
+orders are verifiably empty for both the old and destination market. The bot
+also refuses entries while another market or execution mode still has an open
+position or unresolved intent.
+
+Optional portfolio guards are evaluated before sizing:
+`MAX_ACCOUNT_NOTIONAL_USD`, `MAX_MARGIN_UTILIZATION`,
+`MAX_DRAWDOWN_PCT` (from the allocation peak), `MAX_SPREAD_BPS`, and
+`MAX_ATR_PCT` (ATR/price). A value of zero disables that guard. `RISK_PER_TRADE`
+is a sizing target, not a guaranteed maximum loss under gaps or liquidation.
+
+Quantities and residuals use the market's `szDecimals` (0–8) with a half-quantum
+tolerance, so an eight-decimal partial reduction is detected instead of being
+rounded away. Close events also store venue `fillIds` and
+`fillClientOrderIds` for venue-to-journal reconciliation.
 
 `execution_events` records `mode`, and the unique indexes include it, so paper
 and exchange runs never mix PnL, limits, or performance. Events written before
@@ -384,7 +489,12 @@ though `market_candles` is a rolling cache, not an archive.
 Operational events (`strategy_started`, `strategy_stopped`,
 `strategy_execution`, `strategy_execution_error`, and market-monitor
 `market_gap`/`market_revision`/`market_monitor_error`) are stored in
-`bot_events` with the bot, network, and execution mode. `BOT_LOG_RETENTION_DAYS`
+`bot_events` with the bot, network, and execution mode. A
+`strategy_execution_error` payload keeps the wrapped `message` next to its
+`cause` and `errorName`, so a generic `Hyperliquid request failed (order book)`
+still records whether the transport dropped, timed out, or returned a venue
+status; candle evaluations also carry `retryable` (`retryable` or `permanent`)
+to show whether the candle was retried or consumed. `BOT_LOG_RETENTION_DAYS`
 controls expiry; the default `0` keeps them forever so they can be analyzed,
 and any positive value installs a TTL index. `GET /logs?limit=` returns the
 recent history, so a failed or skipped trade can be reviewed next to its

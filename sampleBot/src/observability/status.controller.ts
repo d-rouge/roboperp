@@ -15,6 +15,11 @@ export class StatusController {
     return this.observability.health();
   }
 
+  @Get("live")
+  live() {
+    return this.observability.live();
+  }
+
   @Get("status")
   status() {
     return this.observability.status();

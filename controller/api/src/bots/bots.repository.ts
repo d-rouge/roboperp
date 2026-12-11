@@ -3,11 +3,31 @@ import type { BotDocument } from './bot-types.js';
 
 export interface ExecutionEventDocument {
   realizedPnl: number | null;
-  type: 'OPEN' | 'CLOSE';
+  type: 'OPEN' | 'CLOSE' | 'REDUCE';
+  tradeId?: string;
+  timestamp?: number;
+  market?: string;
+  direction?: 'LONG' | 'SHORT';
+  price?: number;
+  quantity?: number;
+  fee?: number;
+  stop?: number;
+  target?: number;
+  position?: {
+    tradeId: string;
+    market: string;
+    direction: 'LONG' | 'SHORT';
+    quantity: number;
+    entryPrice: number;
+    entryFee: number;
+    stop: number;
+    target: number;
+    openedAt: number;
+  } | null;
 }
 
 export interface PerformanceEventDocument {
-  type: 'OPEN' | 'CLOSE';
+  type: 'OPEN' | 'CLOSE' | 'REDUCE';
   timestamp: number;
   realizedPnl: number | null;
   funding: number | null;
@@ -109,24 +129,66 @@ export class BotsRepository {
       .toArray();
   }
 
+  /**
+   * Latest journal event per market/mode, used by scope-change guards. A
+   * position in any other ledger must be closed before allocation or mode
+   * changes, not only in the current one.
+   */
+  async openScopes(botName: string): Promise<{ market: string; mode: 'paper' | 'exchange' }[]> {
+    const collection = this.database().collection('execution_events');
+    // Unit-test doubles expose only the cursor methods they need.
+    if (typeof collection.aggregate !== 'function') return [];
+    const rows = await collection
+      .aggregate<{ _id: { market: string; mode: 'paper' | 'exchange' }; type: string }>([
+        { $match: { botName } },
+        { $addFields: { modeKey: { $ifNull: ['$mode', 'exchange'] } } },
+        { $sort: { timestamp: 1, _id: 1 } },
+        { $group: { _id: { market: '$market', mode: '$modeKey' }, type: { $last: '$type' } } },
+        { $match: { type: { $in: ['OPEN', 'REDUCE'] } } },
+      ])
+      .toArray();
+    return rows.map((row) => ({ market: row._id.market, mode: row._id.mode }));
+  }
+
+  async unresolvedIntentCount(botName: string, network: 'mainnet' | 'testnet'): Promise<number> {
+    const collection = this.database().collection('execution_intents');
+    if (typeof collection.countDocuments !== 'function') return 0;
+    return collection.countDocuments({
+      botName,
+      network,
+      state: {
+        $in: [
+          'PREPARED', 'SUBMISSION_UNKNOWN', 'ENTRY_FILLED', 'PROTECTION_PENDING',
+          'PROTECTED', 'FLAT_PENDING_ACCOUNTING', 'RECONCILIATION_REQUIRED',
+        ],
+      },
+    });
+  }
+
   async hasOpenExecution(
     botName: string,
     network: 'mainnet' | 'testnet',
     mode: 'paper' | 'exchange',
   ): Promise<boolean> {
-    const latest = await this.database()
-      .collection<{ type: 'OPEN' | 'CLOSE' }>('execution_events')
+    const latest = await this.latestExecution(botName, network, mode);
+    return latest?.type === 'OPEN' || latest?.type === 'REDUCE';
+  }
+
+  /**
+   * The newest execution event decides whether the journal position is open.
+   * Ordering mirrors the journal replay: timestamp first, then insertion order.
+   */
+  async latestExecution(
+    botName: string,
+    network: 'mainnet' | 'testnet',
+    mode: 'paper' | 'exchange',
+  ): Promise<ExecutionEventDocument | null> {
+    return this.database()
+      .collection<ExecutionEventDocument>('execution_events')
       .findOne(
-        {
-          botName,
-          network,
-          ...(mode === 'exchange'
-            ? { $or: [{ mode: 'exchange' }, { mode: { $exists: false } }] }
-            : { mode }),
-        },
-        { sort: { timestamp: -1, _id: -1 }, projection: { _id: 0, type: 1 } },
+        { botName, network, ...this.modeFilter(mode) },
+        { sort: { timestamp: -1, _id: -1 }, projection: { _id: 0 } },
       );
-    return latest?.type === 'OPEN';
   }
 
   async close(): Promise<void> {

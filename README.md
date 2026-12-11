@@ -51,7 +51,8 @@ Common workspace commands:
 npm run build       # strategies, bot, API, web
 npm run lint        # controller API and dashboard
 npm run typecheck   # strategies, bot, API
-npm test            # strategies, bot, API, dashboard unit tests
+npm test            # strategies, research, bot, API, dashboard unit tests
+npm run test:research # deterministic backtest and release-gate harness only
 npm run test:e2e    # controller API end-to-end tests
 npm run smoke       # see below: boot a service and wait for its health endpoint
 ```
@@ -80,6 +81,8 @@ CI runs both commands in the `startup` job with a MongoDB service container.
 Bot and controller instructions live in their own READMEs:
 
 - [`sampleBot/README.md`](./sampleBot/README.md)
+- [`sampleBot/docs/production-readiness-plan.md`](./sampleBot/docs/production-readiness-plan.md) — gaps, implementation phases, and release gates for exchange trading.
+- [`research/README.md`](./research/README.md) — immutable research datasets, deterministic backtests, pre-registration and release gates.
 - [`controller/README.md`](./controller/README.md)
 - [`strategies/README.md`](./strategies/README.md)
 

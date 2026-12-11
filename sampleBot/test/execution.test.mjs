@@ -87,9 +87,9 @@ test("aggregates only matching order fills and reports delayed fill history expl
   const orderId = 22;
   const cloid = clientOrderId("fill-aggregation-test");
   let fills = [
-    { oid: orderId, cloid, px: "100", sz: "0.1", fee: "0.01", closedPnl: "0", time: 1000 },
-    { oid: orderId, cloid, px: "102", sz: "0.15", fee: "0.015", closedPnl: "0", time: 1100 },
-    { oid: 23, cloid, px: "200", sz: "1", fee: "1", closedPnl: "0", time: 1200 },
+    { oid: orderId, cloid, px: "100", sz: "0.1", fee: "0.01", closedPnl: "0", time: 1000, tid: 1 },
+    { oid: orderId, cloid, px: "102", sz: "0.15", fee: "0.015", closedPnl: "0", time: 1100, tid: 2 },
+    { oid: 23, cloid, px: "200", sz: "1", fee: "1", closedPnl: "0", time: 1200, tid: 3 },
   ];
   t.mock.method(InfoClient.prototype, "userFillsByTime", async () => fills);
   const adapter = new HyperliquidExecutionAdapter(config());
@@ -104,6 +104,72 @@ test("aggregates only matching order fills and reports delayed fill history expl
     adapter.orderFills(orderId, cloid, 900),
     (error) => error instanceof ExchangeFillUnavailableError,
   );
+});
+
+test("pages forward past a full fill response and deduplicates by venue trade id", async (t) => {
+  const cloid = clientOrderId("fill-pagination-test");
+  const page = Array.from({ length: 2_000 }, (_, index) => ({
+    oid: 77, cloid, px: "100", sz: "1", fee: "0.01", closedPnl: "0",
+    time: 1_000 + index * 10, tid: index + 1,
+  }));
+  const lastPage = {
+    oid: 77, cloid, px: "100", sz: "1", fee: "0.01", closedPnl: "0",
+    time: page.at(-1).time + 10, tid: 2_001,
+  };
+  const all = [...page, lastPage];
+  const calls = [];
+  t.mock.method(InfoClient.prototype, "userFillsByTime", async ({ startTime }) => {
+    calls.push(startTime);
+    return all.filter((fill) => fill.time >= startTime).slice(0, 2_000);
+  });
+  const adapter = new HyperliquidExecutionAdapter(config());
+  const totals = await adapter.orderFills(77, cloid, 900);
+  assert.equal(totals.quantity, 2_001);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1], page.at(-1).time + 1);
+
+  // A full page that cannot advance within one instant is ambiguous, not empty.
+  t.mock.method(InfoClient.prototype, "userFillsByTime", async () =>
+    Array.from({ length: 2_000 }, (_, index) => ({
+      oid: 77, cloid, px: "100", sz: "1", fee: "0", closedPnl: "0",
+      time: 5_000, tid: index + 1,
+    })));
+  await assert.rejects(adapter.findOrderFills(cloid, 900), /one timestamp/);
+});
+
+test("reads account-wide exposure for the portfolio guard", async (t) => {
+  const position = (overrides = {}) => ({
+    coin: "BTC", szi: "0.1", leverage: { type: "cross", value: 5 },
+    entryPx: "100", positionValue: "500", unrealizedPnl: "2.5",
+    returnOnEquity: "0.05", liquidationPx: null, marginUsed: "50", maxLeverage: 50,
+    cumFunding: { allTime: "0", sinceOpen: "0", sinceChange: "0" },
+    ...overrides,
+  });
+  t.mock.method(InfoClient.prototype, "clearinghouseState", async () => ({
+    marginSummary: {
+      accountValue: "1000.5", totalNtlPos: "500", totalRawUsd: "1000", totalMarginUsed: "50",
+    },
+    crossMarginSummary: {
+      accountValue: "1000.5", totalNtlPos: "500", totalRawUsd: "1000", totalMarginUsed: "50",
+    },
+    crossMaintenanceMarginUsed: "10",
+    withdrawable: "900",
+    assetPositions: [
+      { type: "oneWay", position: position() },
+      { type: "oneWay", position: position({ coin: "ETH", szi: "0" }) },
+    ],
+    time: 1_800_000_000_000,
+  }));
+  const adapter = new HyperliquidExecutionAdapter(config());
+  assert.deepEqual(await adapter.accountSnapshot(), {
+    accountValueUsd: 1000.5,
+    marginUsedUsd: 50,
+    notionalUsd: 500,
+    unrealizedPnlUsd: 2.5,
+    openPositions: 1,
+    asOf: 1_800_000_000_000,
+    source: "venue",
+  });
 });
 
 test("uses unified USDC availability and rejects unsupported portfolio margin", async (t) => {

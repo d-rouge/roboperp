@@ -5,16 +5,18 @@
     "strategies",
     "sampleBot",
     "controller/api",
-    "controller/web"
+    "controller/web",
+    "research"
   ],
   "scripts": {
-    "build": "npm run build --workspace @algo-trading/strategies && npm run build --workspace samplebot && npm run build --workspace @controller/api && npm run build --workspace @controller/web",
+    "build": "npm run build --workspace @algo-trading/strategies && npm run build --workspace @algo-trading/research && npm run build --workspace samplebot && npm run build --workspace @controller/api && npm run build --workspace @controller/web",
     "lint": "npm run lint --workspace @controller/api && npm run lint --workspace @controller/web",
-    "typecheck": "npm run typecheck --workspace @algo-trading/strategies && npm run typecheck --workspace samplebot && npm run typecheck --workspace @controller/api",
-    "test": "npm run test --workspace @algo-trading/strategies && npm run test --workspace samplebot && npm run test --workspace @controller/api && npm run test --workspace @controller/web",
+    "typecheck": "npm run typecheck --workspace @algo-trading/strategies && npm run typecheck --workspace @algo-trading/research && npm run typecheck --workspace samplebot && npm run typecheck --workspace @controller/api",
+    "test": "npm run test --workspace @algo-trading/strategies && npm run test --workspace @algo-trading/research && npm run test --workspace samplebot && npm run test --workspace @controller/api && npm run test --workspace @controller/web",
     "test:strategies": "npm run test --workspace @algo-trading/strategies",
     "test:e2e": "npm run test:e2e --workspace @controller/api",
-    "smoke": "node scripts/smoke-startup.mjs"
+    "smoke": "node scripts/smoke-startup.mjs",
+    "test:research": "npm run test --workspace @algo-trading/research"
   },
   "engines": {
     "node": ">=22.12.0"

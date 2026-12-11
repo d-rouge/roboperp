@@ -4,6 +4,7 @@ import type { MarketQuote } from "../market-data/market-data.types.js";
 import type { StrategySignal } from "../strategy/strategy.types.js";
 import type { PaperState, RiskDecision } from "./risk.types.js";
 import { validSizeDecimals } from "../market-data/market-selection.js";
+import { quantizeQuantity } from "../safety/quantity.js";
 
 @Injectable()
 export class RiskService {
@@ -34,12 +35,29 @@ export class RiskService {
       >= this.config.getOrThrow<number>("MAX_DAILY_TRADES")) {
       return { allowed: false, reason: "daily_trade_limit" };
     }
+    const capitalUsd = state.capitalUsd ?? this.config.getOrThrow<number>("PAPER_CAPITAL_USD");
     const dailyPnl = state.closedTrades
       .filter((trade) => new Date(trade.timestamp).toISOString().startsWith(day))
       .reduce((total, trade) => total + trade.pnl, 0);
-    if (dailyPnl <= -this.config.getOrThrow<number>("PAPER_CAPITAL_USD")
-      * this.config.getOrThrow<number>("MAX_DAILY_LOSS")) {
+    if (dailyPnl <= -capitalUsd * this.config.getOrThrow<number>("MAX_DAILY_LOSS")) {
       return { allowed: false, reason: "daily_loss_limit" };
+    }
+    const maxDrawdown = this.config.get<number>("MAX_DRAWDOWN_PCT") ?? 0;
+    const peakBalance = state.peakBalance ?? state.balance;
+    if (maxDrawdown > 0 && peakBalance > 0
+      && (peakBalance - state.balance) / peakBalance >= maxDrawdown) {
+      return { allowed: false, reason: "drawdown_limit" };
+    }
+    const mid = (quote.bid + quote.ask) / 2;
+    const maxSpreadBps = this.config.get<number>("MAX_SPREAD_BPS") ?? 0;
+    if (maxSpreadBps > 0 && Number.isFinite(mid) && mid > 0
+      && (quote.ask - quote.bid) / mid * 10_000 > maxSpreadBps) {
+      return { allowed: false, reason: "spread_limit" };
+    }
+    const maxAtrPct = this.config.get<number>("MAX_ATR_PCT") ?? 0;
+    if (maxAtrPct > 0 && Number.isFinite(mid) && mid > 0
+      && signal.indicators.atr / mid > maxAtrPct) {
+      return { allowed: false, reason: "volatility_limit" };
     }
     if (state.lastClosedAt !== null) {
       const threshold = Math.floor(state.lastClosedAt / 300_000) * 300_000
@@ -80,12 +98,18 @@ export class RiskService {
       throw new Error("Invalid minimum order value");
     }
     const maxByCash = state.balance * leverage / (price * (1 + feeRate));
+    const marginUtilization = this.config.get<number>("MAX_MARGIN_UTILIZATION") ?? 1;
+    // Required margin is notional/leverage plus the taker fee on notional.
+    const maxByMargin = state.balance * marginUtilization
+      / (price * (1 / leverage + feeRate));
+    const maxNotional = this.config.get<number>("MAX_ACCOUNT_NOTIONAL_USD") ?? 0;
+    const maxByPortfolio = maxNotional > 0 ? maxNotional / price : Number.POSITIVE_INFINITY;
     const maxByRisk = riskBudget / riskPerUnit;
     // Only the side the entry consumes is executable for a protected IOC.
     const depth = long ? quote.askSize : quote.bidSize;
-    const scale = 10 ** szDecimals;
-    const quantity = Math.floor(Math.min(maxByCash, maxByRisk, depth)
-      * scale) / scale;
+    const quantity = quantizeQuantity(
+      Math.min(maxByCash, maxByMargin, maxByPortfolio, maxByRisk, depth), szDecimals,
+    );
     if (!Number.isFinite(quantity) || quantity <= 0) {
       return { allowed: false, reason: depth <= 0 ? "insufficient_liquidity" : "order_below_minimum" };
     }

@@ -7,12 +7,20 @@ import type { Direction } from "../strategy/strategy.types.js";
 import type { MarketQuote } from "../market-data/market-data.types.js";
 
 import type {
-  ExchangeFill, ExchangeProtection, ExecutionVenue, FundingCharge, ProtectiveFill,
+  AccountSnapshot, ClientOrderFill, ExchangeFill, ExchangeProtection, ExecutionVenue,
+  FundingCharge, OpenOrderSnapshot, ProtectiveFill,
 } from "../execution/execution-venue.js";
 
 export type {
-  ExchangeFill, ExchangeProtection, ProtectiveFill,
+  ClientOrderFill, ExchangeFill, ExchangeProtection, OpenOrderSnapshot, ProtectiveFill,
 } from "../execution/execution-venue.js";
+
+/** Hyperliquid caps one fill response at 2,000 rows; pagination must continue past a full page. */
+const FILLS_PAGE_LIMIT = 2_000;
+/** Hard ceiling on forward pagination; beyond it the history is unresolved, not empty. */
+const MAX_FILL_PAGES = 50;
+
+type VenueFill = Awaited<ReturnType<InfoClient["userFillsByTime"]>>[number];
 
 export class ExchangeFillUnavailableError extends Error {
   constructor(orderId: number) {
@@ -44,6 +52,24 @@ function positiveNumber(value: string, label: string): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`Invalid ${label} from Hyperliquid`);
   return parsed;
+}
+
+/** Venue decimal that may legitimately be zero or negative (P&L, signed size). */
+function accountNumber(value: string, label: string, allowNegative = false): number {
+  if (typeof value !== "string"
+    || !(allowNegative ? /^-?\d+(?:\.\d+)?$/ : /^\d+(?:\.\d+)?$/).test(value)) {
+    throw new Error(`Invalid ${label} from Hyperliquid`);
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || Math.abs(parsed) > Number.MAX_SAFE_INTEGER) {
+    throw new Error(`Invalid ${label} from Hyperliquid`);
+  }
+  return parsed;
+}
+
+function sortedFills(collected: Map<number, VenueFill>): VenueFill[] {
+  return [...collected.values()].sort((left, right) =>
+    left.time - right.time || left.tid - right.tid);
 }
 
 function orderPrice(value: number, direction: Direction, sizeDecimals: number): string {
@@ -135,6 +161,7 @@ export class HyperliquidExecutionAdapter implements ExecutionVenue {
     target: number,
     sizeDecimals: number,
     tradeId: string,
+    explicitClientOrderIds?: readonly [`0x${string}`, `0x${string}`],
   ): Promise<ExchangeProtection> {
     const { exchange, info } = this.clients();
     const meta = await info.meta();
@@ -145,10 +172,12 @@ export class HyperliquidExecutionAdapter implements ExecutionVenue {
     const closingDirection = direction === "LONG" ? "SHORT" : "LONG";
     const stopPrice = orderPrice(stop, closingDirection, sizeDecimals);
     const targetPrice = orderPrice(target, closingDirection, sizeDecimals);
-    const clientOrderIds = [
-      clientOrderId(`${tradeId}:stop`),
-      clientOrderId(`${tradeId}:target`),
-    ] as const;
+    const clientOrderIds: [`0x${string}`, `0x${string}`] = explicitClientOrderIds
+      ? [explicitClientOrderIds[0], explicitClientOrderIds[1]]
+      : [
+        clientOrderId(`${tradeId}:stop`),
+        clientOrderId(`${tradeId}:target`),
+      ];
     const response = await exchange.order({
       grouping: "positionTpsl",
       orders: [
@@ -188,15 +217,141 @@ export class HyperliquidExecutionAdapter implements ExecutionVenue {
     return size;
   }
 
-  async orderFills(orderId: number, clientOrderId: `0x${string}`, startTime: number) {
+  /**
+   * Account-wide exposure used by the portfolio guard. Hyperliquid reports all
+   * perpetual positions in one clearinghouse state, so this is authoritative
+   * across every bot that trades the same account.
+   */
+  async accountSnapshot(): Promise<AccountSnapshot> {
     const { info } = this.clients();
-    const fills = await info.userFillsByTime({
-      user: this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS"),
-      startTime,
-      endTime: Date.now(),
-    });
+    const user = this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS");
+    const state = await info.clearinghouseState({ user });
+    const positions = state.assetPositions
+      .map((entry) => entry.position)
+      .filter((position) => accountNumber(position.szi, "position size", true) !== 0);
+    const notionalUsd = positions.reduce(
+      (total, position) => total + Math.abs(accountNumber(position.positionValue, "position value")),
+      0,
+    );
+    const unrealizedPnlUsd = positions.reduce(
+      (total, position) => total + accountNumber(position.unrealizedPnl, "unrealized P&L", true),
+      0,
+    );
+    return {
+      accountValueUsd: accountNumber(state.marginSummary.accountValue, "account value"),
+      marginUsedUsd: accountNumber(state.marginSummary.totalMarginUsed, "margin used"),
+      notionalUsd,
+      unrealizedPnlUsd,
+      openPositions: positions.length,
+      asOf: Number.isSafeInteger(state.time) && state.time > 0 ? state.time : Date.now(),
+      source: "venue",
+    };
+  }
+
+  async orderFills(orderId: number, clientOrderId: `0x${string}`, startTime: number) {
+    const fills = await this.fillsSince(startTime);
     const matching = fills.filter((fill) => fill.oid === orderId && fill.cloid === clientOrderId);
     if (!matching.length) throw new ExchangeFillUnavailableError(orderId);
+    return this.totals(matching, orderId);
+  }
+
+  async findOrderFills(clientOrderId: `0x${string}`, startTime: number): Promise<ClientOrderFill | null> {
+    const fills = await this.fillsSince(startTime);
+    const matching = fills.filter((fill) => fill.cloid === clientOrderId);
+    if (!matching.length) return null;
+    const orderIds = [...new Set(matching.map((fill) => fill.oid))];
+    return { ...this.totals(matching, orderIds[0]), orderIds };
+  }
+
+  async openOrders(market: string): Promise<OpenOrderSnapshot[]> {
+    const { info } = this.clients();
+    const orders = await info.frontendOpenOrders({
+      user: this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS"),
+    });
+    return orders.filter((order) => order.coin === market).map((order) => {
+      const size = Number(order.sz);
+      if (!Number.isFinite(size) || size < 0) throw new Error("Invalid Hyperliquid open-order size");
+      const triggerPrice = order.isTrigger && order.triggerPx
+        ? positiveNumber(order.triggerPx, "trigger price") : null;
+      return {
+        clientOrderId: order.cloid,
+        orderId: order.oid,
+        coin: order.coin,
+        side: order.side,
+        size,
+        reduceOnly: order.reduceOnly,
+        isTrigger: order.isTrigger,
+        triggerPrice,
+        isPositionTpsl: order.isPositionTpsl,
+      };
+    });
+  }
+
+  /**
+   * Complete fill history for the window, paged forward past the venue's
+   * 2,000-row response cap and deduplicated by `tid`. A truncated or
+   * non-advancing page throws: inconclusive evidence is never reported as an
+   * absent fill.
+   */
+  private async fillsSince(startTime: number): Promise<VenueFill[]> {
+    const { info } = this.clients();
+    const user = this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS");
+    const endTime = Date.now();
+    const collected = new Map<number, VenueFill>();
+    let cursor = startTime;
+    for (let page = 0; page < MAX_FILL_PAGES; page += 1) {
+      const batch = await info.userFillsByTime({ user, startTime: cursor, endTime });
+      if (batch.length === 0) return sortedFills(collected);
+      let newest = cursor;
+      let oldest = Number.POSITIVE_INFINITY;
+      let added = 0;
+      for (const fill of batch) {
+        if (!Number.isSafeInteger(fill.tid) || !Number.isSafeInteger(fill.time)
+          || fill.time <= 0 || fill.time > endTime) {
+          throw new Error("Invalid Hyperliquid fill identity; fill history is ambiguous");
+        }
+        newest = Math.max(newest, fill.time);
+        oldest = Math.min(oldest, fill.time);
+        if (!collected.has(fill.tid)) {
+          collected.set(fill.tid, fill);
+          added += 1;
+        }
+      }
+      if (batch.length < FILLS_PAGE_LIMIT) return sortedFills(collected);
+      if (newest === oldest) {
+        throw new Error(
+          "Hyperliquid returned a full fill page inside one timestamp; "
+          + "fill history cannot be paged without losing rows and must be reconciled manually",
+        );
+      }
+      if (added === 0) {
+        throw new Error(
+          "Hyperliquid fill pagination made no progress; fill history is ambiguous "
+          + "and must be reconciled manually",
+        );
+      }
+      if (newest >= endTime) {
+        // The requested window ends at `newest`; a full page here cannot be
+        // advanced any further inside the same instant.
+        throw new Error(
+          "Hyperliquid fill history reaches the current instant on a full page; "
+          + "fill evidence is incomplete and must be reconciled manually",
+        );
+      }
+      cursor = newest + 1;
+    }
+    throw new Error(
+      "Hyperliquid fill history exceeds the pagination limit; "
+      + "fill evidence is incomplete and must be reconciled manually",
+    );
+  }
+
+  private totals(
+    matching: readonly {
+      oid: number; sz: string; px: string; fee: string; closedPnl: string; time: number;
+    }[],
+    orderId: number,
+  ) {
     const quantity = matching.reduce((total, fill) => total + positiveNumber(fill.sz, "fill size"), 0);
     const notional = matching.reduce((total, fill) =>
       total + positiveNumber(fill.px, "fill price") * positiveNumber(fill.sz, "fill size"), 0);
@@ -277,14 +432,11 @@ export class HyperliquidExecutionAdapter implements ExecutionVenue {
     startTime: number,
     clientOrderIds: `0x${string}`[],
   ): Promise<ProtectiveFill[]> {
-    const { info } = this.clients();
-    const fills = await info.userFillsByTime({
-      user: this.config.getOrThrow<`0x${string}`>("HYPERLIQUID_ACCOUNT_ADDRESS"),
-      startTime,
-      endTime: Date.now(),
-    });
-    return fills.filter((fill) => fill.coin === market && fill.cloid !== undefined &&
-      clientOrderIds.includes(fill.cloid));
+    const fills = await this.fillsSince(startTime);
+    return fills
+      .filter((fill) => fill.coin === market && fill.cloid !== undefined &&
+        clientOrderIds.includes(fill.cloid))
+      .map((fill) => ({ ...fill, priceSource: "venue_fill" as const }));
   }
 
   async cancelByClientOrderIds(

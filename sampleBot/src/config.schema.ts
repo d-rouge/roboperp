@@ -47,6 +47,38 @@ export const CONFIG_SCHEMA = Joi.object({
   MIN_ORDER_VALUE_USD: Joi.number().positive().max(1000).default(10),
   EXECUTION_MODE: Joi.string().valid("paper", "exchange").default("paper"),
   BOT_LOG_RETENTION_DAYS: Joi.number().integer().min(0).max(3650).default(0),
+  // Safety and scheduling. These control when a closed candle may be evaluated
+  // and when an external safety check runs, never the strategy itself.
+  CANDLE_PUBLICATION_GRACE_MS: Joi.number().integer().min(0).max(60_000).default(3_000),
+  SIGNAL_VALIDITY_MS: Joi.number().integer().min(60_000).max(900_000).default(300_000),
+  CANDLE_RETRY_BASE_MS: Joi.number().integer().min(250).max(30_000).default(2_000),
+  CANDLE_RETRY_MAX_MS: Joi.number().integer().min(1_000).max(120_000).default(30_000),
+  RECONCILIATION_INTERVAL_MS: Joi.number().integer().min(1_000).max(120_000).default(15_000),
+  INTENT_STALE_MS: Joi.number().integer().min(10_000).max(3_600_000).default(120_000),
+  OWNERSHIP_LEASE_TTL_MS: Joi.number().integer().min(5_000).max(600_000).default(15_000),
+  OWNERSHIP_RENEW_MS: Joi.number().integer().min(1_000).max(60_000).default(5_000),
+  // External alerting must not depend on MongoDB; leave unset to log only.
+  ALERT_WEBHOOK_URL: Joi.string().uri({ scheme: ["https"] }),
+  ALERT_DEDUP_MS: Joi.number().integer().min(0).max(3_600_000).default(60_000),
+  ALERT_TIMEOUT_MS: Joi.number().integer().min(500).max(30_000).default(5_000),
+  // Portfolio and market-quality guards. Zero disables a guard, so operators
+  // must set explicit limits before enabling live exposure.
+  MAX_ACCOUNT_NOTIONAL_USD: Joi.number().min(0).max(1_000_000_000).default(0),
+  MAX_MARGIN_UTILIZATION: Joi.number().min(0).max(1).default(1),
+  MAX_ACCOUNT_OPEN_POSITIONS: Joi.number().integer().min(0).max(100).default(0),
+  /** Account-wide daily loss fraction, measured from the first guard read of the UTC day. */
+  MAX_ACCOUNT_DAILY_LOSS: Joi.number().min(0).max(1).default(0),
+  /** Short account-wide mutex used to make the pre-entry portfolio check atomic. */
+  ACCOUNT_RISK_LOCK_MS: Joi.number().integer().min(1_000).max(30_000).default(5_000),
+  /** TTL for a pre-entry reservation that never reached the journal. */
+  ACCOUNT_RISK_RESERVATION_TTL_MS: Joi.number().integer().min(10_000).max(600_000).default(120_000),
+  MAX_DRAWDOWN_PCT: Joi.number().min(0).max(1).default(0),
+  MAX_SPREAD_BPS: Joi.number().min(0).max(10_000).default(0),
+  MAX_ATR_PCT: Joi.number().min(0).max(1).default(0),
+  /** Paper protective exits pay this slippage; use it to model trigger gaps. */
+  PAPER_EXIT_SLIPPAGE_BPS: Joi.number().min(0).max(100).default(Joi.ref("SLIPPAGE_BPS")),
+  /** Fraction of the remaining position a paper trigger fills; 1 means full exit. */
+  PAPER_PARTIAL_EXIT_RATIO: Joi.number().greater(0).max(1).default(1),
 });
 
 export const CONFIG_OPTIONS: ConfigModuleOptions = {

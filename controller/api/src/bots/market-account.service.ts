@@ -100,6 +100,15 @@ function spotAvailable(state: SpotState, token: number, unified: boolean, requir
   return Decimal.min(free, numeric(limits[0][1], `token ${token} maintenance availability`)).toNumber();
 }
 
+export interface ExchangeExposure {
+  network: 'mainnet' | 'testnet';
+  market: string;
+  positionQuantity: number;
+  openOrderCount: number;
+  protectiveOrderCount: number;
+  asOf: string;
+}
+
 @Injectable()
 export class MarketAccountService {
   private readonly logger = new Logger(MarketAccountService.name);
@@ -172,6 +181,44 @@ export class MarketAccountService {
       throw new ServiceUnavailableException('Hyperliquid API-agent data is unavailable', {
         cause: failure,
       });
+    }
+  }
+
+  /**
+   * Venue-side flat check used by allocation and mode switching. It verifies
+   * both the position and resting orders: a zero position with orphan triggers
+   * is not a clean allocation to leave behind.
+   */
+  async readExchangeExposure(
+    network: 'mainnet' | 'testnet',
+    coin: string,
+    accountAddress: string,
+  ): Promise<ExchangeExposure> {
+    const info = new InfoClient({
+      transport: new HttpTransport({ isTestnet: network === 'testnet', timeout: 10_000 }),
+    });
+    try {
+      const user = accountAddress as `0x${string}`;
+      const [state, orders] = await Promise.all([
+        info.clearinghouseState({ user }),
+        info.frontendOpenOrders({ user }),
+      ]);
+      const position = state.assetPositions.find((asset) => asset.position.coin === coin)?.position;
+      const quantity = position ? numeric(position.szi, 'exchange position size', true).toNumber() : 0;
+      const marketOrders = orders.filter((order) => order.coin === coin);
+      return {
+        network,
+        market: coin,
+        positionQuantity: quantity,
+        openOrderCount: marketOrders.length,
+        protectiveOrderCount: marketOrders.filter((order) =>
+          order.isTrigger && order.reduceOnly).length,
+        asOf: new Date().toISOString(),
+      };
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      this.logger.error(`Hyperliquid ${network} exposure check for ${coin} failed: ${failure.message}`);
+      throw new ServiceUnavailableException('Exchange exposure could not be verified', { cause: failure });
     }
   }
 

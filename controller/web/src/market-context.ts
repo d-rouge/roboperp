@@ -88,7 +88,8 @@ export function buildMarketDetails(account: MarketAccount | null): MarketDetail[
     details.push({
       label: 'Funding (hourly)',
       value: `${(account.perpetual.hourlyFundingRate * 100).toFixed(6)}%`,
-      description: 'Current hourly rate; realized execution P&L does not include funding.',
+      description:
+        'Current hourly rate; realized execution P&L includes only funding already settled at a close.',
     })
   }
 

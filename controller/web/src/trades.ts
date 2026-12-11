@@ -11,6 +11,18 @@ export interface TradeSummary {
   reason: 'STOP' | 'TARGET' | 'EMERGENCY';
 }
 
+export interface OpenTrade {
+  tradeId: string;
+  timestamp: number;
+  market: string;
+  direction: 'LONG' | 'SHORT';
+  price: number;
+  quantity: number;
+  fee: number;
+  stop: number;
+  target: number;
+}
+
 export interface TradeCandle {
   openTime: number;
   closeTime: number;
@@ -23,7 +35,7 @@ export interface TradeCandle {
 }
 
 export interface TradeEvent {
-  type: 'OPEN' | 'CLOSE';
+  type: 'OPEN' | 'CLOSE' | 'REDUCE';
   timestamp: number;
   price: number;
   quantity: number;
@@ -69,10 +81,28 @@ export function isTradeSummary(value: unknown): value is TradeSummary {
     typeof value.realizedPnl === 'number'
 }
 
-export async function getTrades(name: string, limit = 5): Promise<{ trades: TradeSummary[] }> {
+export function isOpenTrade(value: unknown): value is OpenTrade {
+  if (!isRecord(value)) return false
+  return typeof value.tradeId === 'string' && typeof value.market === 'string' &&
+    (value.direction === 'LONG' || value.direction === 'SHORT') &&
+    ['timestamp', 'price', 'quantity', 'fee', 'stop', 'target'].every((key) => {
+      const item = value[key]
+      return typeof item === 'number' && Number.isFinite(item)
+    })
+}
+
+export interface TradeList {
+  mode: 'paper' | 'exchange';
+  openTrade: OpenTrade | null;
+  trades: TradeSummary[];
+}
+
+export async function getTrades(name: string, limit = 5): Promise<TradeList> {
   return requestJson(`/api/bots/${encodeURIComponent(name)}/trades?limit=${limit}`,
-    (body) => isRecord(body) && Array.isArray(body.trades) && body.trades.every(isTradeSummary),
-    'Invalid trades response') as Promise<{ trades: TradeSummary[] }>
+    (body) => isRecord(body) && Array.isArray(body.trades) &&
+      body.trades.every(isTradeSummary) &&
+      (body.openTrade === null || isOpenTrade(body.openTrade)),
+    'Invalid trades response') as Promise<TradeList>
 }
 
 export async function getTradeDetail(name: string, tradeId: string): Promise<TradeDetail> {

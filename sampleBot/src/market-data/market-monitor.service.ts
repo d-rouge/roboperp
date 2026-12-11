@@ -16,6 +16,8 @@ export class MarketMonitorService implements OnModuleDestroy {
   private running = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<void> | null = null;
+  private lastPollAt: number | null = null;
+  private lastError: string | null = null;
 
   constructor(
     private readonly market: CandleHistoryService,
@@ -42,6 +44,8 @@ export class MarketMonitorService implements OnModuleDestroy {
   }
 
   async poll(now = Date.now()): Promise<void> {
+    this.lastPollAt = now;
+    this.lastError = null;
     this.selectMarket();
     const [candles, book] = await Promise.allSettled([
       this.refreshCandles(now),
@@ -79,6 +83,24 @@ export class MarketMonitorService implements OnModuleDestroy {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     if (this.inFlight) await this.inFlight;
+  }
+
+  /**
+   * Read-only observability only: the monitor never sends orders or gates
+   * entries. Status exposes its freshness so a silent monitor is visible.
+   */
+  freshness(now = Date.now()): {
+    running: boolean;
+    lastPollAt: number | null;
+    ageMs: number | null;
+    lastError: string | null;
+  } {
+    return {
+      running: this.running,
+      lastPollAt: this.lastPollAt,
+      ageMs: this.lastPollAt === null ? null : Math.max(0, now - this.lastPollAt),
+      lastError: this.lastError,
+    };
   }
 
   private schedule(delay: number): void {
@@ -222,6 +244,7 @@ export class MarketMonitorService implements OnModuleDestroy {
 
   private logFailure(source: string, error: unknown): void {
     const failure = error instanceof Error ? error : new Error(String(error));
+    this.lastError = `${source}: ${failure.message}`;
     this.logger.error(JSON.stringify({
       event: "market_monitor_error",
       source,

@@ -65,6 +65,11 @@ jobs:
       - name: Build all workspaces
         run: npm run build
 
+      - name: Mongo-backed bot integration tests
+        run: npm run test:integration --workspace samplebot
+        env:
+          MONGODB_URI: mongodb://127.0.0.1:27017/roboperp_ci_it
+
       - name: Bot starts and answers /health
         run: node scripts/smoke-startup.mjs --name bot --command "node sampleBot/dist/main.js" --url http://127.0.0.1:3010/health
         env:

@@ -106,6 +106,7 @@ function fakeExchange(feeRate = () => settings.FEE_BPS) {
   let entry;
   let nextOrderId = 1;
   let protectionIds;
+  let protectionLevels = [0, 0];
   const orders = new Map();
   const exits = [];
   return {
@@ -142,11 +143,26 @@ function fakeExchange(feeRate = () => settings.FEE_BPS) {
       if (!fill) throw new Error("Unknown fake order");
       return fill;
     },
-    async placeProtection(_market, _direction, _quantity, _stop, _target, _sizeDecimals, tradeId) {
-      protectionIds = [clientOrderId(`${tradeId}:stop`), clientOrderId(`${tradeId}:target`)];
+    async placeProtection(_market, _direction, _quantity, stop, target, _sizeDecimals, tradeId, explicit) {
+      protectionIds = explicit
+        ? [...explicit]
+        : [clientOrderId(`${tradeId}:stop`), clientOrderId(`${tradeId}:target`)];
+      protectionLevels = [stop, target];
       return { clientOrderIds: protectionIds };
     },
-    async protectiveFills() { return structuredClone(exits); },
+    async protectiveFills(_market, _startTime, clientOrderIds) {
+      return structuredClone(exits.filter((fill) =>
+        fill.cloid !== undefined && clientOrderIds.includes(fill.cloid)));
+    },
+    async openOrders() {
+      if (!protectionIds || positionSize === 0) return [];
+      const side = entry.direction === "LONG" ? "A" : "B";
+      return protectionIds.map((cloid, index) => ({
+        clientOrderId: cloid, orderId: index + 1, coin: "BTC", side,
+        size: Math.abs(positionSize), reduceOnly: true, isTrigger: true,
+        triggerPrice: protectionLevels[index], isPositionTpsl: true,
+      }));
+    },
     async cancelByClientOrderIds() {},
     setPositionSize(value) { positionSize = value; },
     partiallyTrigger(quantity, price, timestamp = now + 3000) {
@@ -161,12 +177,13 @@ function fakeExchange(feeRate = () => settings.FEE_BPS) {
     },
     trigger(price, type = "STOP", timestamp = now + 3000) {
       const index = type === "STOP" ? 0 : 1;
-      const gross = (price - entry.price) * entry.quantity * (entry.direction === "LONG" ? 1 : -1);
-      const fee = price * entry.quantity * feeRate() / 10_000;
+      const quantity = Math.abs(positionSize) || entry.quantity;
+      const gross = (price - entry.price) * quantity * (entry.direction === "LONG" ? 1 : -1);
+      const fee = price * quantity * feeRate() / 10_000;
       positionSize = 0;
       exits.push({
         coin: "BTC", cloid: protectionIds[index], oid: nextOrderId++, px: String(price),
-        sz: String(entry.quantity), fee: String(fee), closedPnl: String(gross), time: timestamp,
+        sz: String(quantity), fee: String(fee), closedPnl: String(gross), time: timestamp,
       });
     },
   };
@@ -375,6 +392,35 @@ test("short protective fills record target P&L and slippage", async () => {
   assert.ok(closed.event.realizedPnl > 0);
 });
 
+test("a funding credit raises realized P&L and the replayed balance", async () => {
+  const journal = fakeJournal();
+  const exchange = fakeExchange();
+  // Charges are signed: a positive amount is paid, a negative one is received.
+  const credit = -0.5;
+  exchange.fundingCharges = async () => [{ timestamp: now + 1500, amount: credit }];
+  const execution = new PaperExecutionService(
+    journal, new RiskService(config), config, appliedBot, exchange,
+  );
+  const opened = await execution.open(signal(), quote(), now + 1000);
+  assert.equal(opened.executed, true);
+  exchange.trigger(110, "TARGET", now + 2000);
+  const closed = await execution.close(quote(now + 2000, 110, 111), now + 2000);
+  assert.equal(closed.executed, true);
+  assert.equal(closed.event.funding, credit);
+  assert.deepEqual(closed.event.fundingCharges, [{ timestamp: now + 1500, amount: credit }]);
+  const gross = (closed.event.price - opened.event.price) * opened.event.quantity;
+  // Net P&L subtracts the signed charge, so a credit is added instead of removed.
+  assert.ok(Math.abs(closed.event.realizedPnl
+    - (gross - opened.event.fee - closed.event.fee - credit)) < 1e-9);
+  assert.ok(Math.abs(closed.event.balance
+    - (opened.event.balance + gross - closed.event.fee - credit)) < 1e-9);
+  const replayed = await new PaperExecutionService(
+    journal, new RiskService(config), config, appliedBot, exchange,
+  ).replay();
+  assert.equal(replayed.position, null);
+  assert.ok(Math.abs(replayed.balance - closed.event.balance) < 1e-9);
+});
+
 test("concurrent strategy requests cannot open duplicate positions", async () => {
   const journal = fakeJournal();
   const paper = new PaperExecutionService(journal, new RiskService(config), config, appliedBot, fakeExchange());
@@ -433,18 +479,86 @@ test("records the entry and emergency exit when exchange protections are rejecte
   assert.equal(await exchange.positionSize("BTC"), 0);
 });
 
-test("surfaces partial protective fills while the exchange position remains open", async () => {
+test("records a partial protective exit and re-protects the residual", async () => {
+  const journal = fakeJournal();
+  const exchange = fakeExchange();
+  const execution = new PaperExecutionService(
+    journal, new RiskService(config), config, appliedBot, exchange,
+  );
+  const opened = await execution.open(signal(), quote(), now + 1000);
+  assert.equal(opened.executed, true);
+  const closedQuantity = opened.event.quantity / 2;
+  exchange.partiallyTrigger(closedQuantity, 95);
+
+  const reduced = await execution.close(quote(now + 3000, 95, 96), now + 3000);
+  assert.equal(reduced.executed, true);
+  assert.equal(reduced.event.type, "REDUCE");
+  assert.equal(reduced.event.quantity, closedQuantity);
+  assert.ok(reduced.event.realizedPnl < 0);
+  assert.ok(Math.abs(reduced.event.position.quantity - closedQuantity) < 1e-9);
+
+  const midway = await execution.replay();
+  assert.equal(midway.position.tradeId, opened.event.tradeId);
+  assert.ok(Math.abs(midway.position.quantity - closedQuantity) < 1e-9);
+  assert.equal(midway.balance, reduced.event.balance);
+
+  // The residual position is re-protected at its own size and ids.
+  const orders = await exchange.openOrders("BTC");
+  assert.equal(orders.length, 2);
+  assert.ok(Math.abs(orders[0].size - closedQuantity) < 1e-9);
+  assert.notDeepEqual(
+    reduced.event.position.protectiveClientOrderIds,
+    opened.event.position.protectiveClientOrderIds,
+  );
+
+  exchange.trigger(95, "STOP", now + 4000);
+  const closed = await execution.close(quote(now + 4000, 95, 96), now + 4000);
+  assert.equal(closed.executed, true);
+  assert.equal(closed.event.type, "CLOSE");
+  assert.ok(Math.abs(closed.event.quantity - closedQuantity) < 1e-9);
+
+  const final = await execution.replay();
+  assert.equal(final.position, null);
+  assert.equal(final.balance, closed.event.balance);
+  assert.ok(Math.abs(reduced.event.position.entryFee - opened.event.position.entryFee / 2) < 1e-9);
+  assert.deepEqual(journal.events.map((event) => event.type), ["OPEN", "REDUCE", "CLOSE"]);
+});
+
+test("refuses a partial reduction that does not match registered protective fills", async () => {
   const exchange = fakeExchange();
   const execution = new PaperExecutionService(
     fakeJournal(), new RiskService(config), config, appliedBot, exchange,
   );
   const opened = await execution.open(signal(), quote(), now + 1000);
   assert.equal(opened.executed, true);
-  exchange.partiallyTrigger(opened.event.quantity / 2, 95);
+  // A manual reduction with no protective fill must never be guessed.
+  exchange.setPositionSize(opened.event.quantity / 2);
   await assert.rejects(
     execution.close(quote(now + 3000, 95, 96), now + 3000),
-    /partially filled.*manual reconciliation/i,
+    /outside the registered protections/i,
   );
+});
+
+test("restores a protective order that vanished without a fill", async () => {
+  const exchange = fakeExchange();
+  const execution = new PaperExecutionService(
+    fakeJournal(), new RiskService(config), config, appliedBot, exchange,
+  );
+  const opened = await execution.open(signal(), quote(), now + 1000);
+  assert.equal(opened.executed, true);
+  const journalPosition = opened.event.position;
+  // Simulate a venue-side cancel: the position is unchanged but unprotected.
+  let placed = 0;
+  const original = exchange.placeProtection;
+  exchange.placeProtection = async (...args) => {
+    placed += 1;
+    return original(...args);
+  };
+  await exchange.cancelByClientOrderIds("BTC", journalPosition.protectiveClientOrderIds);
+  exchange.openOrders = async () => [];
+  const result = await execution.close(quote(now + 2000, 100, 101), now + 2000);
+  assert.deepEqual(result, { executed: false, reason: "protection_restored" });
+  assert.equal(placed, 1);
 });
 
 test("inconsistent execution journals block new exchanges orders", async () => {
@@ -497,9 +611,13 @@ test("manual steps skip quotes without a signal and prioritize exits", async () 
   assert.deepEqual(calls,
     ["candles", "analyze", ["no_signal", "BTC", latest.openTime, "no_pullback", 2]]);
   execution.replay = async () => state({ position: { tradeId: "existing", market: "BTC" } });
-  assert.equal((await pipeline.step()).action, "NONE");
+  const manage = await pipeline.step();
+  assert.equal(manage.action, "NONE");
+  // The exit reason must reach the runner, which otherwise logs a null reason.
+  assert.equal(manage.reason, "no_exit_signal");
+  // Exits are venue-first: reconciliation must not depend on a live order book.
   assert.deepEqual(calls,
-    ["candles", "analyze", ["no_signal", "BTC", latest.openTime, "no_pullback", 2], "book", "close"]);
+    ["candles", "analyze", ["no_signal", "BTC", latest.openTime, "no_pullback", 2], "close"]);
 });
 
 test("records rejected signals and surfaces decision journal failures", async () => {

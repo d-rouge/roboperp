@@ -10,6 +10,7 @@ import { getBotConfiguration, type SettingId } from './settings-fields'
 import MarketPicker from './MarketPicker'
 import { getMarketAccount } from './market-account'
 import { getPerformance } from './performance'
+import { getTrades } from './trades'
 import TradeReview from './TradeReview'
 import { getAgentValidity } from './agent-validity'
 import { botConfigurationSubtitle, buildCapitalDetails, buildMarketDetails, currency } from './market-context'
@@ -74,6 +75,24 @@ function BotConfigurationPage() {
     refetchInterval: 30_000,
     retry: false,
   })
+  // The journal decides the open position; Trade review shares this cached query.
+  const trades = useQuery({
+    queryKey: ['controller', 'trades', botName],
+    queryFn: () => getTrades(botName ?? '', 5),
+    enabled: Boolean(botName && configuration.data),
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const executionMode = configuration.data?.settings?.execution.mode ?? 'exchange'
+  const openTrade = trades.isSuccess ? trades.data.openTrade : null
+  const venuePosition = marketSnapshot?.perpetual?.position ?? null
+  const markUsd = marketSnapshot?.price.usd ?? null
+  // Paper fills are simulated locally, so the venue account stays flat and the
+  // journal position is the only source of truth for an open trade.
+  const paperUnrealized = openTrade && markUsd !== null
+    ? (openTrade.direction === 'LONG' ? markUsd - openTrade.price : openTrade.price - markUsd)
+      * openTrade.quantity
+    : null
   const groups = configuration.data?.settings
     ? buildSettingGroups(configuration.data.settings, configuration.data.availableStrategies)
     : []
@@ -388,24 +407,38 @@ function BotConfigurationPage() {
                       />
                     </div>
                     <div className="setting-subgroup">
-                      <h3>Current Hyperliquid position</h3>
+                      <h3>{executionMode === 'paper'
+                        ? 'Current paper position' : 'Current Hyperliquid position'}</h3>
                       <dl>
                         <div className="setting-row">
                           <dt>Position</dt>
-                          <dd>{marketSnapshot?.perpetual?.position
-                            ? `${marketSnapshot.perpetual.position.direction} ${marketSnapshot.perpetual.position.quantity}`
-                            : 'No open position'}</dd>
+                          <dd>{executionMode === 'paper'
+                            ? (openTrade
+                              ? `${openTrade.direction} ${openTrade.quantity} @ ${currency(openTrade.price)}`
+                              : 'No open paper position')
+                            : (venuePosition
+                              ? `${venuePosition.direction} ${venuePosition.quantity}`
+                              : 'No open position')}</dd>
                         </div>
+                        {executionMode === 'paper' && openTrade && (
+                          <div className="setting-row">
+                            <dt>Stop / target</dt>
+                            <dd>{currency(openTrade.stop)} / {currency(openTrade.target)}</dd>
+                          </div>
+                        )}
                         <div className="setting-row">
                           <dt>Unrealized P&amp;L</dt>
-                          <dd>{marketSnapshot?.perpetual?.position
-                            ? currency(marketSnapshot.perpetual.position.unrealizedPnl) : currency(0)}</dd>
+                          <dd>{executionMode === 'paper'
+                            ? (paperUnrealized === null ? 'Unavailable' : currency(paperUnrealized))
+                            : currency(venuePosition?.unrealizedPnl ?? 0)}</dd>
                         </div>
-                        <div className="setting-row">
-                          <dt>Realized P&amp;L</dt>
-                          <dd>{marketSnapshot?.perpetual
-                            ? currency(marketSnapshot.perpetual.realizedPnl) : 'Unavailable'}</dd>
-                        </div>
+                        {executionMode === 'exchange' && (
+                          <div className="setting-row">
+                            <dt>Realized P&amp;L</dt>
+                            <dd>{marketSnapshot?.perpetual
+                              ? currency(marketSnapshot.perpetual.realizedPnl) : 'Unavailable'}</dd>
+                          </div>
+                        )}
                       </dl>
                     </div>
                     <div className="setting-subgroup">

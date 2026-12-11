@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { currency } from './market-context'
 import {
   getLogs, getTradeDetail, getTrades,
-  type TradeCandle, type TradeDetail, type TradeSummary,
+  type OpenTrade, type TradeCandle, type TradeDetail, type TradeSummary,
 } from './trades'
 
 function formatTime(timestamp: number): string {
@@ -29,20 +29,53 @@ export default function TradeReview({ botName }: { botName: string }) {
         <p className="settings-note">Loading trades...</p>
       ) : trades.isError ? (
         <p className="settings-note error">Trades unavailable: {trades.error.message}</p>
-      ) : trades.data.trades.length === 0 ? (
-        <p className="settings-note">No closed trades yet.</p>
       ) : (
-        <ul className="trade-review__list">
-          {trades.data.trades.map((trade) => (
-            <TradeRow key={trade.tradeId} botName={botName} trade={trade} />
-          ))}
-        </ul>
+        <>
+          {trades.data.openTrade && (
+            <OpenTradeRow botName={botName} trade={trades.data.openTrade} />
+          )}
+          {trades.data.trades.length === 0 ? (
+            <p className="settings-note">
+              {trades.data.openTrade ? 'No closed trades yet.' : 'No trades yet.'}
+            </p>
+          ) : (
+            <ul className="trade-review__list">
+              {trades.data.trades.map((trade) => (
+                <TradeRow key={trade.tradeId} botName={botName} trade={trade} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
       <details className="trade-review__logs">
         <summary>Recent operational logs</summary>
         <RecentLogs botName={botName} />
       </details>
     </section>
+  )
+}
+
+/** An open journal position is not a completed trade, so it is listed separately. */
+function OpenTradeRow({ botName, trade }: { botName: string; trade: OpenTrade }) {
+  const detail = useQuery({
+    queryKey: ['controller', 'trade', botName, trade.tradeId],
+    queryFn: () => getTradeDetail(botName, trade.tradeId),
+    retry: false,
+  })
+  return (
+    <div className="trade-review__open">
+      <p className="settings-note">
+        Open trade · {trade.direction} {trade.market} since {formatTime(trade.timestamp)} ·
+        entry {trade.price} × {trade.quantity} · stop {trade.stop} / target {trade.target}
+      </p>
+      {detail.isPending ? (
+        <p className="settings-note">Loading open trade...</p>
+      ) : detail.isError ? (
+        <p className="settings-note error">Open trade unavailable: {detail.error.message}</p>
+      ) : (
+        <TradeDetailView detail={detail.data} />
+      )}
+    </div>
   )
 }
 
@@ -75,6 +108,7 @@ function TradeRow({ botName, trade }: { botName: string; trade: TradeSummary }) 
 function TradeDetailView({ detail }: { detail: TradeDetail }) {
   const entry = detail.events.find((event) => event.type === 'OPEN')
   const exit = detail.events.find((event) => event.type === 'CLOSE')
+  const reductions = detail.events.filter((event) => event.type === 'REDUCE')
   return (
     <div className="trade-review__detail">
       {entry && (
@@ -101,6 +135,19 @@ function TradeDetailView({ detail }: { detail: TradeDetail }) {
           <div className="setting-row"><dt>Funding</dt><dd>{currency(exit.funding ?? 0)}</dd></div>
           <div className="setting-row"><dt>Realized P&amp;L</dt><dd>{currency(exit.realizedPnl ?? 0)}</dd></div>
         </dl>
+      )}
+      {reductions.length > 0 && (
+        <div className="setting-subgroup">
+          <h3>Partial exits</h3>
+          <ul className="trade-review__charges">
+            {reductions.map((reduce) => (
+              <li key={`${reduce.timestamp}-${reduce.quantity}`}>
+                {formatTime(reduce.timestamp)} · {reduce.reason} · {reduce.quantity} at {reduce.price}
+                {' · '}{currency(reduce.realizedPnl ?? 0)}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {(exit?.fundingCharges?.length ?? 0) > 0 && (
         <div className="setting-subgroup">

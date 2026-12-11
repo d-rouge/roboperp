@@ -4,8 +4,8 @@ import type { MarketQuote } from "../market-data/market-data.types.js";
 import type { Direction } from "../strategy/strategy.types.js";
 import { HyperliquidExecutionAdapter } from "../paper-execution/hyperliquid-execution.adapter.js";
 import type {
-  ExchangeFill, ExchangeProtection, ExecutionMode, ExecutionVenue, FillTotals, FundingCharge,
-  ProtectiveFill,
+  AccountSnapshot, ClientOrderFill, ExchangeFill, ExchangeProtection, ExecutionMode,
+  ExecutionVenue, FillTotals, FundingCharge, OpenOrderSnapshot, ProtectiveFill,
 } from "./execution-venue.js";
 import { PaperVenue } from "./paper-venue.js";
 
@@ -58,11 +58,22 @@ export class ExecutionVenueRouter implements ExecutionVenue {
     return this.venue().orderFills(orderId, clientOrderId, startTime);
   }
 
+  findOrderFills(clientOrderId: `0x${string}`, startTime: number): Promise<ClientOrderFill | null> {
+    return this.venue().findOrderFills(clientOrderId, startTime);
+  }
+
+  openOrders(market: string): Promise<OpenOrderSnapshot[]> {
+    return this.venue().openOrders(market);
+  }
+
   placeProtection(
     market: string, direction: Direction, quantity: number, stop: number, target: number,
     sizeDecimals: number, tradeId: string,
+    clientOrderIds?: readonly [`0x${string}`, `0x${string}`],
   ): Promise<ExchangeProtection> {
-    return this.venue().placeProtection(market, direction, quantity, stop, target, sizeDecimals, tradeId);
+    return this.venue().placeProtection(
+      market, direction, quantity, stop, target, sizeDecimals, tradeId, clientOrderIds,
+    );
   }
 
   protectiveFills(
@@ -77,5 +88,9 @@ export class ExecutionVenueRouter implements ExecutionVenue {
 
   cancelByClientOrderIds(market: string, clientOrderIds: `0x${string}`[]): Promise<void> {
     return this.venue().cancelByClientOrderIds(market, clientOrderIds);
+  }
+
+  accountSnapshot(): Promise<AccountSnapshot> {
+    return this.venue().accountSnapshot();
   }
 }

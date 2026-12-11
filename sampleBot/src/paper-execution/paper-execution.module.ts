@@ -10,11 +10,12 @@ import { BotsModule } from "../bots/bots.module.js";
 import { StrategyRunnerService } from "./strategy-runner.service.js";
 import { ExecutionModule } from "../execution/execution.module.js";
 import { BotLogModule } from "../observability/bot-log.module.js";
+import { SafetyModule } from "../safety/safety.module.js";
 
 @Module({
   imports: [
     ExecutionModule, JournalModule, MarketDataModule, RiskModule, StrategyModule,
-    DecisionsModule, BotsModule, BotLogModule,
+    DecisionsModule, BotsModule, BotLogModule, SafetyModule,
   ],
   providers: [PaperExecutionService, PaperTradingService, StrategyRunnerService],
   exports: [PaperExecutionService, PaperTradingService, StrategyRunnerService],

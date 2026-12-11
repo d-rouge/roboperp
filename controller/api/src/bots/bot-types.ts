@@ -1,6 +1,31 @@
 import type { ParameterDescriptor } from '@algo-trading/strategies/contracts';
 import type { StrategyParameters } from './strategy-configuration.js';
 
+export interface BotSafetySnapshot {
+  state: string;
+  entriesAllowed: boolean;
+  exposure: {
+    status: string;
+    venueSize: number | null;
+    journalSize: number | null;
+    protection: { stop: boolean; target: boolean };
+    detail: string;
+  };
+  unresolvedIntents: number;
+  oldestUnresolvedIntentAt?: number | null;
+  scopeBlockReason?: string | null;
+  asOf: number;
+  network: 'mainnet' | 'testnet';
+  market: string;
+  mode: 'paper' | 'exchange';
+}
+
+export interface PendingCapitalAdjustment {
+  adjustmentUsd: number;
+  requestedAt: number;
+  note?: string | null;
+}
+
 export interface BotDocument {
   _id: string;
   name: string;
@@ -17,6 +42,8 @@ export interface BotDocument {
   activeStrategyConfiguration?: Record<string, unknown>;
   capabilities?: Record<string, unknown>;
   strategyInitialization?: Record<string, unknown>;
+  safety?: BotSafetySnapshot;
+  pendingCapitalAdjustment?: PendingCapitalAdjustment;
 }
 
 export interface BotApiWallet {
@@ -97,6 +124,8 @@ export interface BotConfiguration extends BotSummary {
   activeStrategyConfiguration?: Record<string, unknown>;
   capabilities?: Record<string, unknown>;
   strategyInitialization?: Record<string, unknown>;
+  safety?: BotSafetySnapshot;
+  pendingCapitalAdjustment?: PendingCapitalAdjustment;
 }
 
 export const HEARTBEAT_STALE_AFTER_MS = 20_000;
