@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { currency } from './market-context'
 import {
-  getLogs, getTradeDetail, getTrades,
+  getLogs, getTradeDetail, getTrades, logMessage,
   type OpenTrade, type TradeCandle, type TradeDetail, type TradeSummary,
 } from './trades'
 
@@ -120,7 +120,7 @@ function TradeDetailView({ detail }: { detail: TradeDetail }) {
             <dd>bid {entry.bid} / ask {entry.ask} · spread {entry.spread} · slippage {entry.slippage}</dd></div>
           <div className="setting-row"><dt>Stop / target</dt><dd>{entry.stop} / {entry.target}</dd></div>
           <div className="setting-row"><dt>Signal candle</dt>
-            <dd>{candleText(entry.context?.entryCandles.at(-1))}</dd></div>
+            <dd>{candleText(entry.context?.entryCandles?.at(-1))}</dd></div>
           <div className="setting-row"><dt>Indicators</dt>
             <dd>EMA trend {entry.indicators?.trendFastEma}/{entry.indicators?.trendSlowEma} ·
               entry EMA {entry.indicators?.signalEma} · ATR {entry.indicators?.atr}</dd></div>
@@ -163,12 +163,15 @@ function TradeDetailView({ detail }: { detail: TradeDetail }) {
         <div className="setting-subgroup">
           <h3>Logs around the trade</h3>
           <ul className="trade-review__charges">
-            {detail.logs.map((log, index) => (
-              <li key={`${log.timestamp}-${index}`}>
-                {formatTime(Date.parse(log.timestamp))} · {log.level} · {log.event}
-                {typeof log.payload.message === 'string' ? ` · ${log.payload.message}` : ''}
-              </li>
-            ))}
+            {detail.logs.map((log, index) => {
+              const message = logMessage(log)
+              return (
+                <li key={`${log.timestamp}-${index}`}>
+                  {formatTime(Date.parse(log.timestamp))} · {log.level} · {log.event}
+                  {message ? ` · ${message}` : ''}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
@@ -187,12 +190,15 @@ function RecentLogs({ botName }: { botName: string }) {
   if (logs.data.logs.length === 0) return <p className="settings-note">No operational logs yet.</p>
   return (
     <ul className="trade-review__charges">
-      {logs.data.logs.map((log, index) => (
-        <li key={`${log.timestamp}-${index}`}>
-          {formatTime(Date.parse(log.timestamp))} · {log.level} · {log.event}
-          {typeof log.payload.message === 'string' ? ` · ${log.payload.message}` : ''}
-        </li>
-      ))}
+      {logs.data.logs.map((log, index) => {
+        const message = logMessage(log)
+        return (
+          <li key={`${log.timestamp}-${index}`}>
+            {formatTime(Date.parse(log.timestamp))} · {log.level} · {log.event}
+            {message ? ` · ${message}` : ''}
+          </li>
+        )
+      })}
     </ul>
   )
 }

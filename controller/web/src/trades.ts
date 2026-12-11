@@ -59,7 +59,14 @@ export interface TradeLog {
   timestamp: string;
   level: 'info' | 'warn' | 'error';
   event: string;
-  payload: Record<string, unknown>;
+  /** Older bot events were written without a payload, so it may be absent. */
+  payload?: Record<string, unknown>;
+}
+
+/** Reads the optional human-readable message from an operational log entry. */
+export function logMessage(log: TradeLog): string | null {
+  const message = log.payload?.message
+  return typeof message === 'string' ? message : null
 }
 
 export interface TradeDetail {
